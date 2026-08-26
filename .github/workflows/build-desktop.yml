@@ -17,7 +17,7 @@ jobs:
         name: ${{ matrix.platform }}-${{ matrix.arch }}
         runs-on: ${{ matrix.os }}
         env:
-            SIGNING_ENABLED: ${{ secrets.CSC_LINK != '' && 'true' || 'false' }}
+            SIGNING_ENABLED: ${{ matrix.platform == 'mac' && secrets.CSC_LINK != '' && 'true' || 'false' }}
         strategy:
             fail-fast: false
             matrix:
