@@ -40,7 +40,7 @@ npm run electron:build:mac:x64       # Intel
 npm run electron:build:mac:arm64    # Apple Silicon
 ```
 
-未签名应用首次打开时，在 Finder 中右键选择“打开”。正式分发需要在 macOS runner 配置：
+未签名应用首次打开时，在 Finder 中右键选择“打开”。CI 对未签名构建不会设置空的签名环境变量，而是显式关闭自动签名发现；不要把空的 `CSC_LINK` 传给 electron-builder，否则空路径可能被解析为工作目录并导致“不是文件”错误。正式分发需要在 macOS runner 配置：
 
 - `CSC_LINK`
 - `CSC_KEY_PASSWORD`
