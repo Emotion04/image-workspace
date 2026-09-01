@@ -35,9 +35,10 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
         patch({ apiFormat, baseUrl });
     };
 
-    const applySelection = (names: string[]) => {
+    const applySelection = (names: string[], discoveredModels: ChannelModel[] = []) => {
         const map = new Map(draft.models.map((model) => [model.name, model]));
-        setModels(names.map((name) => map.get(name) || { name, capability: guessCapability(name) }));
+        const discovered = new Map(discoveredModels.map((model) => [model.name, model]));
+        setModels(names.map((name) => map.get(name) || discovered.get(name) || { name, capability: guessCapability(name) }));
     };
 
     const setCapability = (name: string, capability: ModelCapability) => setModels(draft.models.map((model) => (model.name === name ? { ...model, capability } : model)));

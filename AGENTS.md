@@ -11,7 +11,11 @@
 - `src/domain/workflows/expert-workflow-executor.ts` is the shared workflow orchestrator. Workbench and batch must call it instead of importing provider APIs directly.
 - `src/domain/generation/model-adapter.ts` is the provider Adapter Interface. A concrete Adapter may implement synchronous calls, polling, multi-step generation, streaming, or provider-specific error handling behind its single `run` method.
 - Provider HTTP transports live under `src/services/api/` (for example `dashscope.ts`). Keep endpoint paths, request/response schemas, model capability limits, URL expiry handling, and provider error mapping inside the transport. Pages and batch loops must consume `ModelAdapter` or the shared API service instead of branching on provider names.
+- DashScope model knowledge lives in `src/services/api/dashscope-capabilities.ts`. Add or update a model profile there; do not add another model-name conditional in a page, batch loop, or adapter. Unknown models should remain pass-through capable through `providerParameters` until their documented limits are confirmed.
+- DashScope model discovery uses the provider's `/models` catalog when available. Catalog metadata can enrich the shared registry, but it must not replace confirmed per-model limits because the catalog does not describe every image-specific constraint.
+- DashScope image transport supports synchronous and asynchronous task modes. Keep task polling, cancellation, timeout, response normalization, and `DashScopeError` classification inside the transport; callers must not poll `/tasks` themselves.
 - DashScope protocol decision: the desktop runtime uses native DashScope HTTP behind the provider transport. The official Python/Node SDKs are optional main-process or worker adapters only; they must not be required for model support, and any SDK path keeps an HTTP fallback for newly released models and provider-specific parameters.
+- In a packaged Electron shell, DashScope requests must use `preload.cjs`/`main.cjs` IPC. The IPC payload may contain `channelId`, endpoint path, and request body, but never an API key; browser-only development may use the renderer HTTP fallback.
 
 ## DRY and Locality
 

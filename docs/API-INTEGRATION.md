@@ -4,13 +4,17 @@ Denim Studio keeps provider-specific HTTP details behind the existing `ModelAdap
 
 ## DashScope / 通义
 
-Implementation references: [image model selection](https://platform.qianwenai.com/docs/developer-guides/getting-started/image-models), [Qwen image editing API](https://platform.qianwenai.com/docs/api-reference/image-generation/qwen-image-editing), [Wan image generation/editing API](https://platform.qianwenai.com/docs/api-reference/image-generation/wan27-image-gen-edit/create-task), and [vision understanding](https://platform.qianwenai.com/docs/developer-guides/multimodal/vision).
+Implementation references: [image model selection](https://platform.qianwenai.com/docs/developer-guides/getting-started/image-models), [DashScope model list](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/list-models), [Qwen image editing API](https://platform.qianwenai.com/docs/api-reference/image-generation/qwen-image-editing), [Wan image generation/editing API](https://platform.qianwenai.com/docs/api-reference/image-generation/wan27-image-gen-edit/create-task), and [vision understanding](https://platform.qianwenai.com/docs/developer-guides/multimodal/vision).
 
 The settings panel contains a preconfigured `DashScope / 通义` channel. Enter the API key in that channel and choose one of the bundled models:
 
 - `qwen-image-3.0-pro` / `qwen-image-3.0`: text-to-image and image editing.
 - `wan2.7-image-pro` / `wan2.7-image`: multi-reference image generation and editing.
 - `qwen3-vl-flash` / `qwen3-vl-plus` / `qwen-vl-max` / `qwen-vl-plus`: visual understanding and automatic prompt drafting.
+
+The model selector can query DashScope `GET /api/v1/models` twice with `capabilities=IG` and `capabilities=VU` (plus `supports=inference`) and accepts the returned image and visual-understanding model IDs. The catalog metadata is registered in the shared capability Module, so a newly released image model can be selected before a code release adds a hand-written profile. Model Studio's model-list response includes input/output modalities and feature metadata; it still does not describe every image-specific limit, so confirmed profiles remain conservative and provider errors remain authoritative.
+
+In the packaged Electron app, the DashScope transport sends the request body through `preload.cjs` to `main.cjs`; the main process reads the encrypted channel credential and performs the network request. The renderer-side Axios path is retained only for browser/Vite development and environments without the native bridge. Legacy OpenAI/Gemini transports still use their existing path until the same IPC migration is applied to them.
 
 Image generation and editing use the native DashScope endpoint:
 
@@ -19,6 +23,12 @@ Image generation and editing use the native DashScope endpoint:
 The adapter sends `input.messages[].content[]` entries containing `text` and `image`, validates model-specific reference/output limits, and normalizes the provider response to `ModelImage[]`. DashScope image URLs expire after 24 hours, so the persistence layer immediately copies successful results into the local image store when a workflow saves them.
 
 Vision analysis uses the same native transport and turns uploaded local images into data URLs before sending them. This supports the “upload an image and let the model draft the prompt” workflow without exposing a second provider implementation to the UI.
+
+The transport keeps a single capability registry in `src/services/api/dashscope-capabilities.ts`. It owns known model operations, reference/output limits, supported request modes, and conservative default parameters. An unknown model is intentionally permissive: the provider can receive model-specific options through `providerParameters` instead of the app rejecting a newly released model before it reaches the API.
+
+The shared `ModelAdapter`/expert workflow contract carries `requestMode` and `providerParameters`. This means a later model-specific control (for example `enable_sequential`, `thinking_mode`, `bbox_list`, or a newly documented parameter) can be added at the workflow/settings layer without teaching every page how DashScope works. Reserved controls such as output count and size remain owned by the transport so a free-form option cannot bypass the app's safety limits.
+
+Image requests default to the synchronous endpoint. Callers that need a long-running task can select `mode: "async"`; the transport switches to the asynchronous image endpoint, sends `X-DashScope-Async: enable`, polls `/api/v1/tasks/{task_id}`, best-effort cancels a pending provider task when the user aborts, supports cancellation/timeouts, and normalizes `SUCCEEDED`, `FAILED`, `CANCELED`, and `UNKNOWN` states. DashScope URLs are copied into local storage immediately after a successful workflow because they expire.
 
 ## OpenAI-compatible providers
 
@@ -43,13 +53,20 @@ Run a live smoke test using the encrypted local credential. The default command 
 ```powershell
 npm run models:test-dashscope
 npm run models:test-dashscope:no-image
+npm run models:test-dashscope:catalog
+npm run models:test-dashscope:ipc
+npm run models:test-dashscope:ipc-contract
 ```
+
+`models:test-dashscope:catalog` checks the official model catalog without generating an image. `models:test-dashscope:ipc` checks the packaged-shell transport with a vision request. `models:test-dashscope:ipc-contract` is local-only and checks the IPC path/method allowlist. The default smoke test also makes one billable `wan2.7-image` request.
 
 ## Protocol decision
 
-DashScope is the provider platform; HTTP and the DashScope SDK are two clients for the same provider. The desktop app standard is native DashScope HTTP behind the `ModelAdapter` seam. This keeps model names and new request parameters available without waiting for a client release, avoids shipping a Python runtime, and preserves compatibility with other providers. The official SDK may be used inside a future main-process worker when it provides meaningful task or streaming helpers, but it is never required for a model to be supported. Any SDK usage must keep an HTTP fallback for new models and provider-specific parameters.
+DashScope is the provider platform; HTTP and the DashScope SDK are two clients for the same provider. The desktop app standard is native DashScope HTTP behind the `ModelAdapter` seam. This keeps model names and new request parameters available without waiting for a client release, avoids shipping a Python runtime, and preserves compatibility with other providers. The [official Python SDK](https://github.com/dashscope/dashscope-sdk-python) and [official Node SDK](https://github.com/dashscope/dashscope-sdk-nodejs#readme) may be used inside a future main-process worker when they provide meaningful task or streaming helpers, but they are never required for a model to be supported. Any SDK usage must keep an HTTP fallback for new models and provider-specific parameters.
 
 The transport owns endpoint selection, request shaping, model limits, timeout/cancellation, retry classification, polling when an asynchronous endpoint is selected, URL expiry handling, and response normalization. Pages and batch workflows do not call DashScope or an SDK directly.
+
+`DashScopeError` preserves the provider status, error code, request ID, and retryability. The shared workflow executor uses that classification so authentication, validation, and unsupported-operation errors are not retried, while rate limits, transient service failures, network errors, and task timeouts can be retried.
 
 ## Extending a provider
 

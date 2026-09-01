@@ -1,14 +1,14 @@
 import axios from "axios";
 
 import i18n from "@/i18n";
-import { buildApiUrl, resolveModelRequestConfig, resolveModelScript, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
+import { buildApiUrl, guessCapability, resolveModelRequestConfig, resolveModelScript, type AiConfig, type ChannelModel, type ModelChannel } from "@/stores/use-config-store";
 import { normalizePluginImages, runModelPlugin } from "./model-plugin";
 import { nanoid } from "nanoid";
 import { dataUrlToFile } from "@/lib/image-utils";
 import { buildImageReferencePromptText } from "@/lib/image-reference-prompt";
 import { imageToDataUrl } from "@/services/image-storage";
 import type { ReferenceImage } from "@/types/image";
-import { DASHSCOPE_IMAGE_MODELS, requestDashScopeImage, requestDashScopeVision } from "./dashscope";
+import { fetchDashScopeModelDescriptors, fetchDashScopeModels, DashScopeError, requestDashScopeImage, requestDashScopeVision, type DashScopeRequestOptions } from "./dashscope";
 
 const apiText = (key: string, options?: Record<string, unknown>) => i18n.t(`apiErrors.${key}`, options);
 
@@ -87,7 +87,7 @@ type GeminiPayload = {
     promptFeedback?: { blockReason?: string };
 };
 type GeminiStreamState = { buffer: string; text: string; toolCalls: ResponseToolCall[]; error?: string };
-type RequestOptions = { signal?: AbortSignal };
+type RequestOptions = Pick<DashScopeRequestOptions, "signal" | "mode" | "timeoutMs" | "pollIntervalMs" | "providerParameters" | "onStatus">;
 
 const QUALITY_BASE: Record<string, number> = {
     low: 1024,
@@ -692,6 +692,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
         try {
             return await requestDashScopeImage({ ...requestConfig, count: String(n) }, withSystemPrompt(requestConfig, prompt), [], options);
         } catch (error) {
+            if (error instanceof DashScopeError) throw error;
             throw new Error(readAxiosError(error, apiText("requestFailed")));
         }
     }
@@ -760,6 +761,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         try {
             return await requestDashScopeImage({ ...requestConfig, count: String(n) }, withSystemPrompt(requestConfig, requestPrompt), references, options);
         } catch (error) {
+            if (error instanceof DashScopeError) throw error;
             throw new Error(readAxiosError(error, apiText("requestFailed")));
         }
     }
@@ -835,6 +837,7 @@ export async function requestImageQuestion(config: AiConfig, messages: AiTextMes
             onDelta(answer);
             return answer;
         } catch (error) {
+            if (error instanceof DashScopeError) throw error;
             throw new Error(readAxiosError(error, apiText("requestFailed")));
         }
     }
@@ -882,9 +885,9 @@ export async function requestImageQuestion(config: AiConfig, messages: AiTextMes
     }
 }
 
-export async function fetchImageModels(config: Pick<AiConfig, "baseUrl" | "apiKey" | "apiFormat">) {
+export async function fetchImageModels(config: Pick<AiConfig, "baseUrl" | "apiKey" | "apiFormat"> & { channelId?: string }) {
     try {
-        if (config.apiFormat === "dashscope") return [...DASHSCOPE_IMAGE_MODELS];
+        if (config.apiFormat === "dashscope") return fetchDashScopeModels(config);
         if (config.apiFormat === "gemini") {
             const response = await axios.get<GeminiPayload>(geminiApiUrl({ ...defaultGeminiConfig, ...config }), { headers: geminiHeaders({ ...defaultGeminiConfig, ...config }) });
             validateGeminiPayload(response.data);
@@ -908,7 +911,35 @@ export async function fetchImageModels(config: Pick<AiConfig, "baseUrl" | "apiKe
 }
 
 export async function fetchChannelModels(channel: ModelChannel) {
-    return fetchImageModels({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, apiFormat: channel.apiFormat });
+    return fetchImageModels({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, apiFormat: channel.apiFormat, channelId: channel.id });
+}
+
+export async function fetchChannelModelOptions(channel: ModelChannel): Promise<ChannelModel[]> {
+    if (channel.apiFormat !== "dashscope") {
+        const models = await fetchChannelModels(channel);
+        return models.map((name) => ({ name, capability: guessCapability(name) }));
+    }
+    const descriptors = await Promise.allSettled([
+        fetchDashScopeModelDescriptors({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, channelId: channel.id }, "IG"),
+        fetchDashScopeModelDescriptors({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, channelId: channel.id }, "VU"),
+    ]);
+    const byName = new Map<string, ChannelModel>();
+    descriptors.forEach((result) => {
+        if (result.status !== "fulfilled") return;
+        result.value.forEach((descriptor) => {
+            const name = descriptor.model.trim();
+            if (!name) return;
+            const capability = descriptor.capabilities?.some((item) => item.toUpperCase() === "IG") || descriptor.inference_metadata?.response_modality?.some((item) => item.toLowerCase() === "image") ? "image" : "text";
+            const previous = byName.get(name);
+            byName.set(name, previous?.capability === "image" ? previous : { name, capability });
+        });
+    });
+    if (!byName.size) {
+        // Keep the same error behavior as the normal model fetch when both catalog calls fail.
+        const models = await fetchDashScopeModels({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, channelId: channel.id });
+        return models.map((name) => ({ name, capability: guessCapability(name) }));
+    }
+    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const defaultGeminiConfig: Pick<AiConfig, "baseUrl" | "apiKey" | "apiFormat" | "model" | "systemPrompt"> = {

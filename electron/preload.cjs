@@ -8,4 +8,6 @@ contextBridge.exposeInMainWorld("denimNative", {
     openPath: (target) => ipcRenderer.invoke("shell:open-path", target),
     readSecret: (key) => ipcRenderer.invoke("secure:read", key),
     writeSecret: (key, value) => ipcRenderer.invoke("secure:write", { key, value }),
+    dashscopeRequest: (request) => ipcRenderer.invoke("ai:dashscope-request", request),
+    dashscopeCancel: (requestId) => ipcRenderer.invoke("ai:dashscope-cancel", requestId),
 });

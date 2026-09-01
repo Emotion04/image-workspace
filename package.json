@@ -20,6 +20,9 @@
         "secrets:check-dashscope": "electron scripts/write-local-secret.cjs --check",
         "models:test-dashscope": "electron scripts/test-dashscope-models.cjs",
         "models:test-dashscope:no-image": "electron scripts/test-dashscope-models.cjs --no-image",
+        "models:test-dashscope:catalog": "electron scripts/test-dashscope-models.cjs --catalog",
+        "models:test-dashscope:ipc": "electron scripts/test-dashscope-ipc.cjs",
+        "models:test-dashscope:ipc-contract": "node scripts/test-dashscope-ipc-contract.cjs",
         "format": "prettier --write .",
         "format:check": "prettier --check ."
     },

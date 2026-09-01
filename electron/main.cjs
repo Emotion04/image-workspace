@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require("ele
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { readEncrypted, writeEncrypted } = require("./secure-secrets.cjs");
+const { requestDashScope, cancelDashScope } = require("./dashscope-http.cjs");
 
 const isDev = !app.isPackaged;
 
@@ -44,6 +45,8 @@ ipcMain.handle("secure:read", async (_event, key) => {
 ipcMain.handle("secure:write", async (_event, { key, value }) => {
     await writeEncrypted(app, key, value, safeStorage);
 });
+ipcMain.handle("ai:dashscope-request", async (_event, payload) => requestDashScope(app, safeStorage, payload));
+ipcMain.handle("ai:dashscope-cancel", async (_event, requestId) => cancelDashScope(requestId));
 
 app.whenReady().then(() => {
     createWindow();

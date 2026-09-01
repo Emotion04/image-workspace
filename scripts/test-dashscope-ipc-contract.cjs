@@ -1,0 +1,20 @@
+const assert = require("node:assert/strict");
+const { buildUrl, isAllowedPath, validateRequest } = require("../electron/dashscope-http.cjs");
+
+assert.equal(isAllowedPath("/models?capabilities=IG", "GET"), true);
+assert.equal(isAllowedPath("/tasks/task-123", "GET"), true);
+assert.equal(isAllowedPath("/services/aigc/multimodal-generation/generation", "POST"), true);
+assert.equal(isAllowedPath("/tasks/task-123/cancel", "POST"), true);
+assert.equal(isAllowedPath("/v1/chat/completions", "POST"), false);
+assert.equal(isAllowedPath("/etc/passwd", "GET"), false);
+assert.equal(buildUrl("https://dashscope.aliyuncs.com/api/v1/", "/models"), "https://dashscope.aliyuncs.com/api/v1/models");
+assert.equal(buildUrl("https://dashscope.aliyuncs.com", "/models"), "https://dashscope.aliyuncs.com/api/v1/models");
+assert.equal(buildUrl("http://[::1]:3000/api/v1", "/models"), "http://[::1]:3000/api/v1/models");
+assert.equal(buildUrl("https://workspace.cn-beijing.maas.aliyuncs.com/api/v1", "/models"), "https://workspace.cn-beijing.maas.aliyuncs.com/api/v1/models");
+assert.throws(() => buildUrl("file:///tmp/denim", "/models"), /HTTP 或 HTTPS/);
+assert.throws(() => buildUrl("https://example.com", "/models"), /阿里云 Model Studio/);
+assert.throws(() => buildUrl("https://unrelated.aliyuncs.com", "/models"), /阿里云 Model Studio/);
+assert.equal(buildUrl("https://dashscope-intl.aliyuncs.com", "/models"), "https://dashscope-intl.aliyuncs.com/api/v1/models");
+assert.throws(() => validateRequest({ channelId: "dashscope", baseUrl: "https://example.com", path: "/v1/chat/completions", method: "POST" }), /路径/);
+assert.throws(() => validateRequest({ channelId: "dashscope", baseUrl: "https://example.com", path: "/models", method: "DELETE" }), /GET 或 POST/);
+console.log("ipc contract: passed");

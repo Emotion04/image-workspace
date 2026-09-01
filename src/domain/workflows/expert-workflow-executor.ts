@@ -39,6 +39,8 @@ export type ExpertWorkflowInput = {
     size?: string;
     quality?: string;
     background?: string;
+    requestMode?: "sync" | "async";
+    providerParameters?: Record<string, unknown>;
     retry?: Partial<WorkflowRetryPolicy>;
     persistence?: WorkflowPersistence;
     signal?: AbortSignal;
@@ -81,15 +83,31 @@ export async function executeExpertWorkflow(input: ExpertWorkflowInput): Promise
 
     const validationError = validateInput(input.preset, references, prompt);
     if (validationError) return failedResult(input, prompt, startedAt, 0, validationError);
-    const adapterInput = { operation, prompt, references, count, size, quality: input.quality, background: input.background, signal: input.signal } satisfies ModelAdapterInput;
+    let currentAttempt = 0;
+    const adapterInput = {
+        operation,
+        prompt,
+        references,
+        count,
+        size,
+        quality: input.quality,
+        background: input.background,
+        requestMode: input.requestMode,
+        providerParameters: input.providerParameters,
+        onStatus: (status: { taskId?: string; state: string; elapsedMs: number }) => progress({ phase: "running", attempt: currentAttempt || 1, maxAttempts: retry.maxAttempts, message: status.taskId ? `模型任务 ${status.state}` : status.state }),
+        signal: input.signal,
+    } satisfies ModelAdapterInput;
     if (input.adapter.capabilities?.operations && !input.adapter.capabilities.operations.includes(operation)) return failedResult(input, prompt, startedAt, 0, `当前模型不支持${operation === "edit" ? "参考图编辑" : "文生图"}`);
     if (input.adapter.capabilities?.maxReferences !== undefined && references.length > input.adapter.capabilities.maxReferences) return failedResult(input, prompt, startedAt, 0, `当前模型最多支持 ${input.adapter.capabilities.maxReferences} 张参考图`);
+    const outputLimit = input.providerParameters?.enable_sequential === true ? input.adapter.capabilities?.maxSequentialOutputs || input.adapter.capabilities?.maxOutputs : input.adapter.capabilities?.maxOutputs;
+    if (outputLimit !== undefined && count > outputLimit) return failedResult(input, prompt, startedAt, 0, `当前模型最多生成 ${outputLimit} 张图片`);
     const adapterValidationError = input.adapter.validate?.(adapterInput);
     if (adapterValidationError) return failedResult(input, prompt, startedAt, 0, adapterValidationError);
     if (input.signal?.aborted) return canceledResult(input, prompt, startedAt, 0);
 
     let lastError = "生成失败";
     for (let attempt = 1; attempt <= retry.maxAttempts; attempt += 1) {
+        currentAttempt = attempt;
         if (input.signal?.aborted) return canceledResult(input, prompt, startedAt, attempt - 1);
         progress({ phase: "running", attempt, maxAttempts: retry.maxAttempts, message: attempt === 1 ? "正在调用模型" : `正在第 ${attempt} 次重试` });
         let result;

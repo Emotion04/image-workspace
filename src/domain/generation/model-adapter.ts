@@ -1,6 +1,7 @@
 import type { ReferenceImage } from "@/types/image";
 
 export type ModelOperation = "generate" | "edit";
+export type ModelRequestMode = "sync" | "async";
 
 export type ModelImage = {
     id: string;
@@ -20,6 +21,11 @@ export type ModelAdapterInput = {
     size: string;
     quality?: string;
     background?: string;
+    /** Optional long-running task mode. Adapters that do not support it may ignore it. */
+    requestMode?: ModelRequestMode;
+    /** Provider-specific options. Adapters may ignore unsupported keys. */
+    providerParameters?: Record<string, unknown>;
+    onStatus?: (status: { taskId?: string; state: string; elapsedMs: number }) => void;
     signal?: AbortSignal;
 };
 
@@ -38,6 +44,8 @@ export type ModelAdapter = {
     capabilities?: {
         operations?: ModelOperation[];
         maxReferences?: number;
+        maxOutputs?: number;
+        maxSequentialOutputs?: number;
     };
     validate?: (input: ModelAdapterInput) => string | void;
     run: (input: ModelAdapterInput) => Promise<ModelAdapterResult>;
