@@ -58,6 +58,8 @@ npm run electron:build:mac:arm64    # Apple Silicon
 
 每个 runner 都会执行依赖安装、类型检查、桌面生产构建、产物结构校验和 artifact 上传。推送 `main`/`master` 会构建测试产物；推送 `v*` 标签会自动创建 GitHub Release。
 
+macOS 解包目录由 electron-builder 按默认架构决定：x64 通常是 `release/mac`，arm64 通常是 `release/mac-arm64`。CI 不依赖固定目录，而是自动寻找 `.app` 并用 `file` 校验二进制架构；这能避免只修改功能或升级 electron-builder 后出现“构建成功但验证失败”的假故障。
+
 建议发布步骤：
 
 1. 更新 `package.json` 的 `version`、`VERSION` 和 `CHANGELOG.md`，保持版本一致。
@@ -97,5 +99,5 @@ npm run build -- --base ./
 
 - Windows 安装版能启动并进入工作台。
 - Windows portable 能启动并读取配置。
-- macOS 两种架构的 `.app` 内存在 `Contents/MacOS/Denim Studio` 和 `Contents/Resources/app.asar`。
+- macOS 两种架构的 `.app` 内存在 `Contents/MacOS/Denim Studio` 和 `Contents/Resources/app.asar`，且二进制架构与目标一致。
 - 真实模式的 Key 只通过设置写入，不出现在构建日志和仓库文件中。

@@ -1,0 +1,33 @@
+# API Integration
+
+Denim Studio keeps provider-specific HTTP details behind the existing `ModelAdapter` and workflow executor. The workbench and batch pages do not call a provider API directly.
+
+## DashScope / 通义
+
+Implementation references: [image model selection](https://platform.qianwenai.com/docs/developer-guides/getting-started/image-models), [Qwen image editing API](https://platform.qianwenai.com/docs/api-reference/image-generation/qwen-image-editing), [Wan image generation/editing API](https://platform.qianwenai.com/docs/api-reference/image-generation/wan27-image-gen-edit/create-task), and [vision understanding](https://platform.qianwenai.com/docs/developer-guides/multimodal/vision).
+
+The settings panel contains a preconfigured `DashScope / 通义` channel. Enter the API key in that channel and choose one of the bundled models:
+
+- `qwen-image-3.0-pro` / `qwen-image-3.0`: text-to-image and image editing.
+- `wan2.7-image-pro` / `wan2.7-image`: multi-reference image generation and editing.
+- `qwen-vl-max` / `qwen-vl-plus`: visual understanding and automatic prompt drafting.
+
+Image generation and editing use the native DashScope endpoint:
+
+`/api/v1/services/aigc/multimodal-generation/generation`
+
+The adapter sends `input.messages[].content[]` entries containing `text` and `image`, validates model-specific reference/output limits, and normalizes the provider response to `ModelImage[]`. DashScope image URLs expire after 24 hours, so the persistence layer immediately copies successful results into the local image store when a workflow saves them.
+
+Vision analysis uses the same native transport and turns uploaded local images into data URLs before sending them. This supports the “upload an image and let the model draft the prompt” workflow without exposing a second provider implementation to the UI.
+
+## OpenAI-compatible providers
+
+Existing OpenAI and Gemini adapters remain unchanged. They continue to use their current request formats and can coexist with the DashScope channel. A model value is stored as `channelId::modelId`, so changing a model also selects the correct endpoint and API key.
+
+## Secret handling
+
+Never commit an API key, put it in a request fixture, or paste it into a GitHub Actions variable that is not required. Desktop builds persist channel keys through Electron `safeStorage`; the renderer persistence layer stores only redacted channel records.
+
+## Extending a provider
+
+Add a transport module under `src/services/api/`, then route it from the shared image/vision service or a concrete `ModelAdapter`. Keep model limits, request shaping, polling, retry classification, and response normalization inside that module. Do not add provider branches to workbench pages or batch loops.

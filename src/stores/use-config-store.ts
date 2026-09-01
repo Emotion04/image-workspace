@@ -6,7 +6,7 @@ import { nanoid } from "nanoid";
 import i18n from "@/i18n";
 import { saveStoredSecrets } from "@/lib/native-secure-storage";
 
-export type ApiCallFormat = "openai" | "gemini";
+export type ApiCallFormat = "openai" | "gemini" | "dashscope";
 export type ModelCapability = "image" | "video" | "text" | "audio";
 export type ReasoningEffort = "auto" | "low" | "medium" | "high" | "xhigh";
 
@@ -71,6 +71,7 @@ export const CONFIG_STORE_KEY = "infinite-canvas:ai_config_store";
 const CHANNEL_MODEL_SEPARATOR = "::";
 const OPENAI_BASE_URL = "https://api.openai.com";
 const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com";
+export const DASHSCOPE_BASE_URL = "https://dashscope.aliyuncs.com/api/v1";
 
 export const defaultConfig: AiConfig = {
     channelMode: "local",
@@ -91,6 +92,21 @@ export const defaultConfig: AiConfig = {
                 { name: "gpt-4o-mini-tts", capability: "audio" },
             ],
         },
+        {
+            id: "dashscope",
+            name: "通义千问",
+            baseUrl: DASHSCOPE_BASE_URL,
+            apiKey: "",
+            apiFormat: "dashscope",
+            models: [
+                { name: "qwen-image-3.0-pro", capability: "image" },
+                { name: "qwen-image-3.0", capability: "image" },
+                { name: "wan2.7-image-pro", capability: "image" },
+                { name: "wan2.7-image", capability: "image" },
+                { name: "qwen-vl-max", capability: "text" },
+                { name: "qwen-vl-plus", capability: "text" },
+            ],
+        },
     ],
     model: "default::gpt-image-2",
     imageModel: "default::gpt-image-2",
@@ -107,7 +123,18 @@ export const defaultConfig: AiConfig = {
     videoWatermark: "false",
     systemPrompt: "",
     reasoningEffort: "auto",
-    models: ["default::gpt-image-2", "default::grok-imagine-video", "default::gpt-5.5", "default::gpt-4o-mini-tts"],
+    models: [
+        "default::gpt-image-2",
+        "default::grok-imagine-video",
+        "default::gpt-5.5",
+        "default::gpt-4o-mini-tts",
+        "dashscope::qwen-image-3.0-pro",
+        "dashscope::qwen-image-3.0",
+        "dashscope::wan2.7-image-pro",
+        "dashscope::wan2.7-image",
+        "dashscope::qwen-vl-max",
+        "dashscope::qwen-vl-plus",
+    ],
     quality: "auto",
     size: "1:1",
     background: "",
@@ -401,16 +428,22 @@ function normalizeChannels(config: AiConfig) {
             }),
         );
     }
+    // Keep the first-party DashScope preset available when upgrading an older local config.
+    if (!channels.some((channel) => channel.apiFormat === "dashscope")) {
+        const preset = defaultConfig.channels.find((channel) => channel.apiFormat === "dashscope");
+        if (preset) channels.push(createModelChannel({ ...preset, apiKey: "" }));
+    }
     return channels;
 }
 
 export function defaultBaseUrlForApiFormat(apiFormat: ApiCallFormat) {
     if (apiFormat === "gemini") return GEMINI_BASE_URL;
+    if (apiFormat === "dashscope") return DASHSCOPE_BASE_URL;
     return OPENAI_BASE_URL;
 }
 
 function normalizeApiFormat(apiFormat: unknown): ApiCallFormat {
-    return apiFormat === "gemini" ? apiFormat : "openai";
+    return apiFormat === "gemini" || apiFormat === "dashscope" ? apiFormat : "openai";
 }
 
 function uniqueModelOptions(models: string[]) {

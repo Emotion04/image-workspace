@@ -82,8 +82,23 @@ jobs:
               if: matrix.platform == 'mac'
               shell: bash
               run: |
-                  test -x "release/mac/Denim Studio.app/Contents/MacOS/Denim Studio"
-                  test -f "release/mac/Denim Studio.app/Contents/Resources/app.asar"
+                  app_path="$(find release -type d -name '*.app' -print -quit)"
+                  if [ -z "$app_path" ]; then
+                      echo "No macOS .app bundle was produced"
+                      find release -print || true
+                      exit 1
+                  fi
+                  echo "Verifying $app_path"
+                  executable="$app_path/Contents/MacOS/Denim Studio"
+                  test -x "$executable"
+                  test -f "$app_path/Contents/Resources/app.asar"
+                  binary_info="$(file "$executable")"
+                  echo "$binary_info"
+                  case "${{ matrix.arch }}" in
+                      x64) echo "$binary_info" | grep -Eiq 'x86_64|intel' ;;
+                      arm64) echo "$binary_info" | grep -Eiq 'arm64|aarch64' ;;
+                      *) echo "Unknown macOS architecture: ${{ matrix.arch }}"; exit 1 ;;
+                  esac
 
             - name: Upload installer artifacts
               uses: actions/upload-artifact@v4

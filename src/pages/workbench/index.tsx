@@ -12,6 +12,7 @@ import { composeExpertPrompt, executeExpertWorkflow, type WorkflowProgress } fro
 import { createImageApiAdapter } from "@/services/generation/image-api-adapter";
 import { createDemoModelAdapter } from "@/services/generation/demo-model-adapter";
 import { createAssetResultPersistence } from "@/services/generation/result-persistence";
+import { requestImageQuestion } from "@/services/api/image";
 import { EXPERT_PRESETS, SAMPLE_RESULTS, type ExpertPreset } from "./data";
 
 type Result = { id: string; url: string; title: string; status: "pending" | "success" | "failed"; error?: string };
@@ -24,6 +25,7 @@ export default function WorkbenchPage() {
     const config = useConfigStore((state) => state.config);
     const effective = useEffectiveConfig();
     const openConfig = useConfigStore((state) => state.openConfigDialog);
+    const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const addAsset = useAssetStore((state) => state.addAsset);
     const [preset, setPreset] = useState<ExpertPreset>(EXPERT_PRESETS[0]);
     const [prompt, setPrompt] = useState("");
@@ -35,6 +37,7 @@ export default function WorkbenchPage() {
     const [savedResultIds, setSavedResultIds] = useState<string[]>([]);
     const [running, setRunning] = useState(false);
     const [demoMode, setDemoMode] = useState(true);
+    const [analyzing, setAnalyzing] = useState(false);
     const [ratio, setRatio] = useState("1:1");
 
     const finalPrompt = useMemo(() => composeExpertPrompt({ preset, prompt, promptMode }), [preset, prompt, promptMode]);
@@ -75,12 +78,46 @@ export default function WorkbenchPage() {
         message.success(`已添加 ${loaded.length} 张参考图`);
     }
 
+    async function analyzeReferences() {
+        if (!references.length) {
+            message.info("请先上传至少一张商品参考图");
+            return;
+        }
+        const visionModel = effective.textModel || effective.model;
+        if (!demoMode && !isAiConfigReady(effective, visionModel)) {
+            openConfig(true);
+            message.warning("请在设置中配置视觉模型 Key");
+            return;
+        }
+        setAnalyzing(true);
+        try {
+            if (demoMode) {
+                setPrompt("演示分析：保留牛仔面料纹理、版型与五金细节，生成适合电商展示的专业商品图。");
+            } else {
+                const content = [
+                    ...references.map((image) => ({ type: "image_url" as const, image_url: { url: image.dataUrl } })),
+                    { type: "text" as const, text: "分析这些牛仔服装参考图，提炼版型、面料、颜色、工艺细节和适合电商展示的画面要求，只输出一段可直接用于生图的中文提示词。" },
+                ];
+                const result = await requestImageQuestion({ ...effective, model: visionModel, textModel: visionModel }, [{ role: "user", content }], () => undefined);
+                setPrompt(result);
+            }
+            setPromptMode("expert");
+            setLibraryPromptTitle("");
+            message.success("已根据参考图生成提示词");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "图片分析失败");
+        } finally {
+            setAnalyzing(false);
+        }
+    }
+
     async function generate() {
         if (!references.length && !prompt.trim()) {
             message.info("先上传商品图，或写一句你想要的画面");
             return;
         }
-        if (!demoMode && !effective.apiKey.trim()) {
+        const selectedModel = effective.imageModel || effective.model;
+        if (!demoMode && !isAiConfigReady(effective, selectedModel)) {
             openConfig(true);
             message.warning("真实生成需要先在设置中配置模型 Key");
             return;
@@ -210,9 +247,14 @@ export default function WorkbenchPage() {
                                         <div className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9a6b43]">02 / 输入素材</div>
                                         <h2 className="mt-1 text-lg font-semibold">商品参考图</h2>
                                     </div>
-                                    <Tooltip title="支持正面、背面、细节和灵感图">
-                                        <CircleDashed className="size-4 text-[#9aa4aa]" />
-                                    </Tooltip>
+                                    <div className="flex items-center gap-2">
+                                        <Button type="text" size="small" loading={analyzing} icon={<Sparkles className="size-3.5" />} onClick={() => void analyzeReferences()}>
+                                            AI 分析图片
+                                        </Button>
+                                        <Tooltip title="支持正面、背面、细节和灵感图">
+                                            <CircleDashed className="size-4 text-[#9aa4aa]" />
+                                        </Tooltip>
+                                    </div>
                                 </div>
                                 <div
                                     onClick={() => fileRef.current?.click()}
