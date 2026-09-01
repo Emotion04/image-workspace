@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
+const { readEncrypted, writeEncrypted } = require("./secure-secrets.cjs");
 
 const isDev = !app.isPackaged;
 
@@ -38,21 +39,10 @@ ipcMain.handle("fs:write-file", async (_event, { filePath, data }) => {
 });
 ipcMain.handle("shell:open-path", async (_event, target) => shell.openPath(target));
 ipcMain.handle("secure:read", async (_event, key) => {
-    if (!safeStorage.isEncryptionAvailable()) return null;
-    try {
-        const filePath = path.join(app.getPath("userData"), `${key.replace(/[^a-z0-9_-]/gi, "_")}.secret`);
-        const encrypted = await fs.readFile(filePath, "utf8");
-        return safeStorage.decryptString(Buffer.from(encrypted, "base64"));
-    } catch {
-        return null;
-    }
+    return readEncrypted(app, key, safeStorage);
 });
 ipcMain.handle("secure:write", async (_event, { key, value }) => {
-    if (!safeStorage.isEncryptionAvailable()) return;
-    const filePath = path.join(app.getPath("userData"), `${key.replace(/[^a-z0-9_-]/gi, "_")}.secret`);
-    const encrypted = safeStorage.encryptString(String(value));
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    await fs.writeFile(filePath, encrypted.toString("base64"), "utf8");
+    await writeEncrypted(app, key, value, safeStorage);
 });
 
 app.whenReady().then(() => {

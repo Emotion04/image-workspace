@@ -28,6 +28,16 @@ Existing OpenAI and Gemini adapters remain unchanged. They continue to use their
 
 Never commit an API key, put it in a request fixture, or paste it into a GitHub Actions variable that is not required. Desktop builds persist channel keys through Electron `safeStorage`; the renderer persistence layer stores only redacted channel records.
 
+For local development, write a key without putting it in the repository or Vite bundle:
+
+```powershell
+$env:DASHSCOPE_API_KEY = "<your-key>"
+npm run secrets:write-dashscope
+Remove-Item Env:DASHSCOPE_API_KEY
+```
+
+The helper merges the key into the `dashscope` channel and stores it in the Electron user-data directory as an encrypted `denim-studio_ai-secrets.secret` file. The exact directory is platform-specific and is printed by the command. Do not commit the environment variable, command output, or secret file.
+
 ## Extending a provider
 
 Add a transport module under `src/services/api/`, then route it from the shared image/vision service or a concrete `ModelAdapter`. Keep model limits, request shaping, polling, retry classification, and response normalization inside that module. Do not add provider branches to workbench pages or batch loops.

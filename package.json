@@ -16,6 +16,8 @@
         "electron:build:win": "npm run build -- --base ./ && electron-builder --win --x64 --publish never",
         "electron:build:mac:x64": "npm run build -- --base ./ && electron-builder --mac --x64 --publish never",
         "electron:build:mac:arm64": "npm run build -- --base ./ && electron-builder --mac --arm64 --publish never",
+        "secrets:write-dashscope": "electron scripts/write-local-secret.cjs",
+        "secrets:check-dashscope": "electron scripts/write-local-secret.cjs --check",
         "format": "prettier --write .",
         "format:check": "prettier --check ."
     },
