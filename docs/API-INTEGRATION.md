@@ -10,7 +10,7 @@ The settings panel contains a preconfigured `DashScope / 通义` channel. Enter 
 
 - `qwen-image-3.0-pro` / `qwen-image-3.0`: text-to-image and image editing.
 - `wan2.7-image-pro` / `wan2.7-image`: multi-reference image generation and editing.
-- `qwen-vl-max` / `qwen-vl-plus`: visual understanding and automatic prompt drafting.
+- `qwen3-vl-flash` / `qwen3-vl-plus` / `qwen-vl-max` / `qwen-vl-plus`: visual understanding and automatic prompt drafting.
 
 Image generation and editing use the native DashScope endpoint:
 
@@ -37,6 +37,19 @@ Remove-Item Env:DASHSCOPE_API_KEY
 ```
 
 The helper merges the key into the `dashscope` channel and stores it in the Electron user-data directory as an encrypted `denim-studio_ai-secrets.secret` file. The exact directory is platform-specific and is printed by the command. Do not commit the environment variable, command output, or secret file.
+
+Run a live smoke test using the encrypted local credential. The default command calls `qwen3-vl-flash` and makes one billable `wan2.7-image` request; use `models:test-dashscope:no-image` when image quota is unavailable:
+
+```powershell
+npm run models:test-dashscope
+npm run models:test-dashscope:no-image
+```
+
+## Protocol decision
+
+DashScope is the provider platform; HTTP and the DashScope SDK are two clients for the same provider. The desktop app standard is native DashScope HTTP behind the `ModelAdapter` seam. This keeps model names and new request parameters available without waiting for a client release, avoids shipping a Python runtime, and preserves compatibility with other providers. The official SDK may be used inside a future main-process worker when it provides meaningful task or streaming helpers, but it is never required for a model to be supported. Any SDK usage must keep an HTTP fallback for new models and provider-specific parameters.
+
+The transport owns endpoint selection, request shaping, model limits, timeout/cancellation, retry classification, polling when an asynchronous endpoint is selected, URL expiry handling, and response normalization. Pages and batch workflows do not call DashScope or an SDK directly.
 
 ## Extending a provider
 

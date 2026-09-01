@@ -18,6 +18,8 @@
         "electron:build:mac:arm64": "npm run build -- --base ./ && electron-builder --mac --arm64 --publish never",
         "secrets:write-dashscope": "electron scripts/write-local-secret.cjs",
         "secrets:check-dashscope": "electron scripts/write-local-secret.cjs --check",
+        "models:test-dashscope": "electron scripts/test-dashscope-models.cjs",
+        "models:test-dashscope:no-image": "electron scripts/test-dashscope-models.cjs --no-image",
         "format": "prettier --write .",
         "format:check": "prettier --check ."
     },

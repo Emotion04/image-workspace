@@ -59,7 +59,7 @@ export async function requestDashScopeVision(config: Pick<DashScopeConfig, "base
 
 export const DASHSCOPE_IMAGE_MODELS = ["qwen-image-3.0-pro", "qwen-image-3.0", "wan2.7-image-pro", "wan2.7-image", "z-image-turbo"];
 
-export const DASHSCOPE_VISION_MODELS = ["qwen-vl-max", "qwen-vl-plus"];
+export const DASHSCOPE_VISION_MODELS = ["qwen3-vl-flash", "qwen3-vl-plus", "qwen-vl-max", "qwen-vl-plus"];
 
 function dashScopeUrl(baseUrl: string) {
     const normalized = baseUrl.trim().replace(/\/+$/, "");

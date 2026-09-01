@@ -11,6 +11,7 @@
 - `src/domain/workflows/expert-workflow-executor.ts` is the shared workflow orchestrator. Workbench and batch must call it instead of importing provider APIs directly.
 - `src/domain/generation/model-adapter.ts` is the provider Adapter Interface. A concrete Adapter may implement synchronous calls, polling, multi-step generation, streaming, or provider-specific error handling behind its single `run` method.
 - Provider HTTP transports live under `src/services/api/` (for example `dashscope.ts`). Keep endpoint paths, request/response schemas, model capability limits, URL expiry handling, and provider error mapping inside the transport. Pages and batch loops must consume `ModelAdapter` or the shared API service instead of branching on provider names.
+- DashScope protocol decision: the desktop runtime uses native DashScope HTTP behind the provider transport. The official Python/Node SDKs are optional main-process or worker adapters only; they must not be required for model support, and any SDK path keeps an HTTP fallback for newly released models and provider-specific parameters.
 
 ## DRY and Locality
 
