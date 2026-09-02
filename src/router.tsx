@@ -14,6 +14,7 @@ import VideoPage from "@/pages/video";
 import WorkbenchPage from "@/pages/workbench";
 import BatchPage from "@/pages/workbench/batch";
 import ExpertsPage from "@/pages/workbench/experts";
+import HistoryPage from "@/pages/history";
 
 const routes = [
     {
@@ -30,11 +31,13 @@ const routes = [
             { path: "/image", element: <ImagePage /> },
             { path: "/video", element: <VideoPage /> },
             { path: "/assets", element: <AssetsPage /> },
+            { path: "/history", element: <HistoryPage /> },
             { path: "/prompts", element: <PromptsPage /> },
             { path: "/canvas", element: <CanvasPage /> },
             { path: "/canvas/:id", element: <CanvasProjectPage /> },
             { path: "/config", element: <ConfigPage /> },
             { path: "/experts", element: <ExpertsPage /> },
+            { path: "/tasks", element: <ExpertsPage /> },
         ],
     },
     { path: "*", element: <NotFound /> },

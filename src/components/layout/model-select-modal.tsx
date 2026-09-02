@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { fetchChannelModelOptions } from "@/services/api/image";
-import { guessCapability, type ChannelModel, type ModelChannel } from "@/stores/use-config-store";
+import { channelHasCredential, guessCapability, type ChannelModel, type ModelChannel } from "@/stores/use-config-store";
 
 // Channel model selector: fetch upstream models or add them manually, then include checked models in the channel list.
 export function ModelSelectModal({ open, channel, selectedNames, onConfirm, onClose }: { open: boolean; channel: ModelChannel | null; selectedNames: string[]; onConfirm: (names: string[], fetchedModels?: ChannelModel[]) => void; onClose: () => void }) {
@@ -62,7 +62,7 @@ export function ModelSelectModal({ open, channel, selectedNames, onConfirm, onCl
 
     const fetchModels = async () => {
         if (!channel) return;
-        if (!channel.baseUrl.trim() || !channel.apiKey.trim()) {
+        if (!channel.baseUrl.trim() || !channelHasCredential(channel)) {
             message.error(t("config.modelSelect.missingConfig"));
             return;
         }

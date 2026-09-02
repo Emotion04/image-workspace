@@ -7,15 +7,19 @@
 - `src/components/prompts/use-prompt-list.ts` and `src/components/prompts/prompt-select-dialog.tsx` are the shared query and selection Modules. Canvas, workbench, home, and dialogs should reuse them.
 - Prompt favorites belong to `src/stores/use-prompt-favorites-store.ts`. They are reusable instructions and must not be silently stored as text records in My Assets.
 - My Assets is the durable media and manually saved content collection. Generated images enter it only through an explicit save action or a documented workflow.
-- An expert preset is an executable workflow recipe: it may reference prompt entries, but also defines input policy, stages, output defaults, and validation expectations. It is not just an alternate name for a prompt string.
-- `src/domain/workflows/expert-workflow-executor.ts` is the shared workflow orchestrator. Workbench and batch must call it instead of importing provider APIs directly.
+- A workflow definition is an executable recipe: it may reference prompt entries, but also defines input policy, stages, output defaults, and validation expectations. It is not just an alternate name for a prompt string. Legacy `ExpertPreset` names remain compatibility aliases only.
+- `src/domain/workflows/expert-workflow-executor.ts` is the shared workflow orchestrator (new callers use `executeWorkflow`). Workbench and batch must call it instead of importing provider APIs directly.
 - `src/domain/generation/model-adapter.ts` is the provider Adapter Interface. A concrete Adapter may implement synchronous calls, polling, multi-step generation, streaming, or provider-specific error handling behind its single `run` method.
+- `src/domain/tasks/task-registry.ts` is the single user-facing task taxonomy. Keep `common`, `alibaba`, and `generation` task definitions there; a provider is an implementation detail of a task, not a second page-level taxonomy. The old `ExpertPreset` name is a compatibility alias only.
+- `src/services/generation-history.ts` is the shared history boundary. Generation output is persisted there first; My Assets receives generated media only after an explicit save action. History cleanup must delete only history-owned media and never delete asset-referenced files.
 - Provider HTTP transports live under `src/services/api/` (for example `dashscope.ts`). Keep endpoint paths, request/response schemas, model capability limits, URL expiry handling, and provider error mapping inside the transport. Pages and batch loops must consume `ModelAdapter` or the shared API service instead of branching on provider names.
 - DashScope model knowledge lives in `src/services/api/dashscope-capabilities.ts`. Add or update a model profile there; do not add another model-name conditional in a page, batch loop, or adapter. Unknown models should remain pass-through capable through `providerParameters` until their documented limits are confirmed.
 - DashScope model discovery uses the provider's `/models` catalog when available. Catalog metadata can enrich the shared registry, but it must not replace confirmed per-model limits because the catalog does not describe every image-specific constraint.
 - DashScope image transport supports synchronous and asynchronous task modes. Keep task polling, cancellation, timeout, response normalization, and `DashScopeError` classification inside the transport; callers must not poll `/tasks` themselves.
 - DashScope protocol decision: the desktop runtime uses native DashScope HTTP behind the provider transport. The official Python/Node SDKs are optional main-process or worker adapters only; they must not be required for model support, and any SDK path keeps an HTTP fallback for newly released models and provider-specific parameters.
 - In a packaged Electron shell, DashScope requests must use `preload.cjs`/`main.cjs` IPC. The IPC payload may contain `channelId`, endpoint path, and request body, but never an API key; browser-only development may use the renderer HTTP fallback.
+- `electron/credential-vault.cjs` owns encrypted desktop credentials. The native credential Interface exposes status, save, and removal, but never a generic secret-read operation. `loadLegacyRendererCredentials` is a temporary, non-DashScope compatibility bridge only; do not add callers, and remove it when the typed main-process Adapter migration is complete.
+- Do not add a generic authenticated HTTP IPC tunnel. A ProviderGateway Interface must use named operations and resolve the credential, provider format, and permitted endpoint together in the main process.
 
 ## DRY and Locality
 
@@ -31,11 +35,20 @@
 - Use stable prompt keys (`sourceId:id`) for navigation and deep links; never rely on array indexes.
 - Catalog refreshes must invalidate every consumer through the shared catalog update event.
 - Keep user-facing actions semantically distinct: `使用` applies a prompt to the workbench, `收藏` saves a prompt favorite, and `保存到我的资产` persists generated media.
+- Use `workbenchPath()`/`readLaunchIntent()` for prompt, task, asset, and history deep links. Do not hand-build query strings in individual pages. A history launch must carry `historyId` so the workbench can restore its prompt and references.
 
 ## Desktop Packaging
 
 - Keep renderer code browser-compatible. Native filesystem, secrets, dialogs, and external paths belong behind `electron/preload.cjs` and `electron/main.cjs` IPC handlers.
 - Use `path.join` and Electron `app.getPath()` for all local paths; never concatenate Windows drive letters or backslashes in shared code.
 - The Electron production build uses relative Vite assets (`--base ./`) and selects Hash routing for `file://` so Windows and macOS deep links behave the same.
-- Renderer dependencies are compiled into `dist`; `scripts/electron-before-build.cjs` tells electron-builder not to copy the development `node_modules` tree. Remove that hook before adding a native Node runtime dependency.
+- Renderer dependencies are compiled into `dist`; native runtime dependencies are copied by the explicit electron-builder `extraResources` allowlist. Revisit that allowlist whenever a new main-process dependency is added, update its packaged-module loader, and verify the packaged app can resolve it on Windows and macOS.
 - Every desktop change must pass `npm run typecheck`, `npm run build -- --base ./`, and the Windows/macOS GitHub Actions matrix before release. Signing and notarization are optional build credentials, not runtime requirements.
+- Contract tests must not invoke billable model endpoints. Use fake adapters, local fixtures, or pure Module tests; retain live provider smoke tests as explicit manual release checks.
+
+## Personal-Use Security and Release Policy
+
+- Denim Studio is a personal internal desktop application, not a multi-tenant enterprise service. Keep credential handling pragmatic and proportional; do not turn ordinary feature work into an enterprise threat-modeling project or make a full security migration a release blocker.
+- User-entered provider keys may be retained in the local desktop settings. The existing native `safeStorage` vault is preferred where it is already implemented, but it is an implementation aid rather than a reason to delay product work.
+- The non-negotiable boundary is that real keys must never be hardcoded, committed, placed in fixtures, logs, screenshots, build artifacts, or GitHub Actions configuration. Diagnostics and tests use placeholders or local credentials only, and must never print a real key.
+- Normal commits and branch pushes do not build desktop installers. `.github/workflows/quality.yml` still runs the cheap typecheck, contract tests, and web build; `.github/workflows/build-desktop.yml` packages the matrix only for `workflow_dispatch` or a pushed `v*` release tag. Use a version tag for a major/release update and reserve local packaging for release validation or debugging.

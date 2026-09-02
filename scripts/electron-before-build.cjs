@@ -1,7 +1,6 @@
-// Denim Studio's renderer is a Vite bundle and the Electron main process only
-// uses Node/Electron built-ins. There are no runtime node_modules to copy into
-// the app; returning false tells electron-builder that dependency handling is
-// intentionally performed by the web build.
+// Runtime Alibaba SDK packages are copied by the explicit allowlist in
+// electron-builder's files list. Skipping dependency auto-collection avoids
+// traversing the complete development tree during every desktop build.
 module.exports = async function beforeBuild() {
     return false;
 };

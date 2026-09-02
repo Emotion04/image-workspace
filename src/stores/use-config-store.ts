@@ -4,9 +4,10 @@ import { persist } from "zustand/middleware";
 import { nanoid } from "nanoid";
 
 import i18n from "@/i18n";
-import { saveStoredSecrets } from "@/lib/native-secure-storage";
+import { isNativeDesktopShell, saveNativeChannelCredential, saveNativeViapiCredential, saveStoredSecrets } from "@/lib/native-secure-storage";
 
 export type ApiCallFormat = "openai" | "gemini" | "dashscope";
+export type OpenAiWireApi = "images" | "responses";
 export type ModelCapability = "image" | "video" | "text" | "audio";
 export type ReasoningEffort = "auto" | "low" | "medium" | "high" | "xhigh";
 
@@ -21,8 +22,21 @@ export type ModelChannel = {
     name: string;
     baseUrl: string;
     apiKey: string;
+    /** Native-only credentials are deliberately represented as a status, never as a readable value. */
+    credentialConfigured?: boolean;
     apiFormat: ApiCallFormat;
+    /** OpenAI-compatible channels can use the Images API or the Responses API. */
+    wireApi?: OpenAiWireApi;
+    /** Non-secret headers required by a compatible relay. */
+    requestHeaders?: Record<string, string>;
     models: ChannelModel[];
+};
+
+export type ViapiConfig = {
+    regionId: string;
+    accessKeyId: string;
+    accessKeySecret: string;
+    credentialConfigured?: boolean;
 };
 
 export type AiConfig = {
@@ -30,7 +44,10 @@ export type AiConfig = {
     baseUrl: string;
     apiKey: string;
     apiFormat: ApiCallFormat;
+    wireApi: OpenAiWireApi;
+    requestHeaders?: Record<string, string>;
     channels: ModelChannel[];
+    viapi: ViapiConfig;
     model: string;
     imageModel: string;
     videoModel: string;
@@ -65,7 +82,7 @@ export type WebdavSyncConfig = {
     directory: string;
     lastSyncedAt: string;
 };
-export type ConfigTabKey = "channels" | "preferences" | "prompt-sources" | "webdav" | "local-storage";
+export type ConfigTabKey = "channels" | "viapi" | "preferences" | "prompt-sources" | "webdav" | "local-storage";
 
 export const CONFIG_STORE_KEY = "infinite-canvas:ai_config_store";
 const CHANNEL_MODEL_SEPARATOR = "::";
@@ -78,6 +95,9 @@ export const defaultConfig: AiConfig = {
     baseUrl: OPENAI_BASE_URL,
     apiKey: "",
     apiFormat: "openai",
+    wireApi: "images",
+    requestHeaders: undefined,
+    viapi: { regionId: "cn-shanghai", accessKeyId: "", accessKeySecret: "" },
     channels: [
         {
             id: "default",
@@ -85,12 +105,23 @@ export const defaultConfig: AiConfig = {
             baseUrl: OPENAI_BASE_URL,
             apiKey: "",
             apiFormat: "openai",
+            wireApi: "images",
             models: [
                 { name: "gpt-image-2", capability: "image" },
                 { name: "grok-imagine-video", capability: "video" },
                 { name: "gpt-5.5", capability: "text" },
                 { name: "gpt-4o-mini-tts", capability: "audio" },
             ],
+        },
+        {
+            id: "yundu",
+            name: "云渡 Responses",
+            baseUrl: "https://yundu.lol",
+            apiKey: "",
+            apiFormat: "openai",
+            wireApi: "responses",
+            requestHeaders: { "x-openai-actor-authorization": "local-image-extension" },
+            models: [{ name: "gpt-5.6-sol", capability: "image" }],
         },
         {
             id: "dashscope",
@@ -130,6 +161,7 @@ export const defaultConfig: AiConfig = {
         "default::grok-imagine-video",
         "default::gpt-5.5",
         "default::gpt-4o-mini-tts",
+        "yundu::gpt-5.6-sol",
         "dashscope::qwen-image-3.0-pro",
         "dashscope::qwen-image-3.0",
         "dashscope::wan2.7-image-pro",
@@ -165,6 +197,7 @@ type ConfigStore = {
     configTab: ConfigTabKey;
     shouldPromptContinue: boolean;
     updateConfig: <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
+    replaceConfig: (config: AiConfig) => void;
     updateWebdavConfig: <K extends keyof WebdavSyncConfig>(key: K, value: WebdavSyncConfig[K]) => void;
     isAiConfigReady: (config: AiConfig, model: string) => boolean;
     openConfigDialog: (shouldPromptContinue?: boolean, tab?: ConfigTabKey) => void;
@@ -224,9 +257,17 @@ export function resolveModelScript(config: AiConfig, value: string) {
     return findChannelModel(config, value)?.model.script?.trim() || "";
 }
 
+export function channelHasCredential(channel: Pick<ModelChannel, "apiKey" | "credentialConfigured" | "apiFormat">) {
+    return Boolean(channel.apiKey.trim() || (channel.apiFormat === "dashscope" && isNativeDesktopShell() && channel.credentialConfigured));
+}
+
+export function viapiHasCredential(config: Pick<AiConfig, "viapi">) {
+    return Boolean(config.viapi.accessKeyId.trim() && (config.viapi.accessKeySecret.trim() || (isNativeDesktopShell() && config.viapi.credentialConfigured)));
+}
+
 function isAiConfigReady(config: AiConfig, model: string) {
     const channel = resolveModelChannel(config, model);
-    return Boolean(model.trim() && channel.baseUrl.trim() && channel.apiKey.trim());
+    return Boolean(model.trim() && channel.baseUrl.trim() && channelHasCredential(channel));
 }
 
 export const useConfigStore = create<ConfigStore>()(
@@ -237,14 +278,8 @@ export const useConfigStore = create<ConfigStore>()(
             isConfigOpen: false,
             configTab: "channels",
             shouldPromptContinue: false,
-            updateConfig: (key, value) =>
-                set((state) => {
-                    const config = { ...state.config, [key]: value };
-                    if (key === "apiKey" || key === "channels") {
-                        void saveStoredSecrets({ apiKey: config.apiKey, channelKeys: Object.fromEntries(config.channels.map((channel) => [channel.id, channel.apiKey])) });
-                    }
-                    return { config };
-                }),
+            updateConfig: (key, value) => set((state) => ({ config: prepareRuntimeConfig({ ...state.config, [key]: value }, state.config) })),
+            replaceConfig: (config) => set((state) => ({ config: prepareRuntimeConfig(config, state.config) })),
             updateWebdavConfig: (key, value) =>
                 set((state) => ({
                     webdav: {
@@ -262,7 +297,9 @@ export const useConfigStore = create<ConfigStore>()(
             partialize: (state) => {
                 const nativeShell = typeof window !== "undefined" && Boolean(window.denimNative);
                 return {
-                    config: nativeShell ? { ...state.config, apiKey: "", channels: state.config.channels.map((channel) => ({ ...channel, apiKey: "" })) } : state.config,
+                    // AccessKey ID is not a secret and is kept for the settings
+                    // form/readiness check; the Secret stays only in safeStorage.
+                    config: nativeShell ? { ...state.config, apiKey: "", viapi: { ...state.config.viapi, accessKeySecret: "" }, channels: state.config.channels.map((channel) => ({ ...channel, apiKey: "" })) } : state.config,
                     webdav: state.webdav,
                 };
             },
@@ -281,6 +318,9 @@ export const useConfigStore = create<ConfigStore>()(
                         ...config,
                         channelMode: "local",
                         apiFormat: normalizeApiFormat(config.apiFormat),
+                        wireApi: config.wireApi === "responses" ? "responses" : "images",
+                        requestHeaders: normalizeRequestHeaders(config.requestHeaders),
+                        viapi: normalizeViapiConfig(config.viapi),
                         channels,
                         models,
                         imageModel: normalizeModelOptionValue(config.imageModel || config.model, channels),
@@ -335,7 +375,10 @@ export function createModelChannel(channel?: Partial<ModelChannel>): ModelChanne
         name: channel?.name?.trim() || i18n.t("config.channels.newName"),
         baseUrl: channel?.baseUrl?.trim() || defaultBaseUrlForApiFormat(apiFormat),
         apiKey: channel?.apiKey || "",
+        credentialConfigured: channel?.credentialConfigured || undefined,
         apiFormat,
+        wireApi: apiFormat === "openai" ? channel?.wireApi || "images" : undefined,
+        requestHeaders: normalizeRequestHeaders(channel?.requestHeaders),
         models: normalizeChannelModels(channel?.models),
     };
 }
@@ -394,6 +437,8 @@ export function resolveModelChannel(config: AiConfig, value: string) {
             baseUrl: config.baseUrl,
             apiKey: config.apiKey,
             apiFormat: config.apiFormat,
+            wireApi: config.apiFormat === "openai" ? config.wireApi : undefined,
+            requestHeaders: config.requestHeaders,
             models: config.models.map(modelOptionName).map((name) => ({ name, capability: guessCapability(name) })),
         })
     );
@@ -408,6 +453,8 @@ export function resolveModelRequestConfig(config: AiConfig, value: string) {
         baseUrl: channel.baseUrl,
         apiKey: channel.apiKey,
         apiFormat: channel.apiFormat,
+        wireApi: channel.wireApi || (channel.apiFormat === "openai" ? config.wireApi : "images"),
+        requestHeaders: channel.requestHeaders,
     };
 }
 
@@ -438,6 +485,10 @@ function normalizeChannels(config: AiConfig) {
         const preset = defaultConfig.channels.find((channel) => channel.apiFormat === "dashscope");
         if (preset) channels.push(createModelChannel({ ...preset, apiKey: "" }));
     }
+    if (!channels.some((channel) => channel.id === "yundu")) {
+        const preset = defaultConfig.channels.find((channel) => channel.id === "yundu");
+        if (preset) channels.push(createModelChannel({ ...preset, apiKey: "" }));
+    }
     return channels;
 }
 
@@ -451,6 +502,24 @@ function normalizeApiFormat(apiFormat: unknown): ApiCallFormat {
     return apiFormat === "gemini" || apiFormat === "dashscope" ? apiFormat : "openai";
 }
 
+function normalizeRequestHeaders(value: unknown) {
+    if (!value || typeof value !== "object") return undefined;
+    const allowed = new Set(["x-openai-actor-authorization"]);
+    const entries = Object.entries(value).filter(([key, item]) => allowed.has(key.toLowerCase()) && typeof item === "string" && item.trim());
+    return entries.length ? Object.fromEntries(entries.map(([key, item]) => [key.toLowerCase(), String(item).trim()])) : undefined;
+}
+
+function normalizeViapiConfig(value: unknown): ViapiConfig {
+    const record = value && typeof value === "object" ? (value as Partial<ViapiConfig>) : {};
+    const regionId = String(record.regionId || "cn-shanghai").trim();
+    return {
+        regionId: /^[a-z0-9-]{1,64}$/i.test(regionId) ? regionId : "cn-shanghai",
+        accessKeyId: typeof record.accessKeyId === "string" ? record.accessKeyId : "",
+        accessKeySecret: typeof record.accessKeySecret === "string" ? record.accessKeySecret : "",
+        credentialConfigured: record.credentialConfigured === true || undefined,
+    };
+}
+
 function uniqueModelOptions(models: string[]) {
     return Array.from(new Set((models || []).map((model) => model.trim()).filter(Boolean)));
 }
@@ -460,4 +529,51 @@ export function buildApiUrl(baseUrl: string, path: string) {
     const lowerBaseUrl = normalizedBaseUrl.toLowerCase();
     const apiBaseUrl = lowerBaseUrl.endsWith("/v1") ? normalizedBaseUrl : `${normalizedBaseUrl}/v1`;
     return `${apiBaseUrl}${path}`;
+}
+
+function prepareRuntimeConfig(candidate: AiConfig, previous: AiConfig): AiConfig {
+    candidate = { ...candidate, viapi: normalizeViapiConfig(candidate.viapi) };
+    if (!isNativeDesktopShell()) return candidate;
+
+    const previousChannels = new Map(previous.channels.map((channel) => [channel.id, channel]));
+    const viapi = normalizeViapiConfig(candidate.viapi);
+    if (viapi.accessKeyId && viapi.accessKeySecret) {
+        void saveNativeViapiCredential(viapi);
+        viapi.accessKeySecret = "";
+        viapi.credentialConfigured = true;
+    } else if (previous.viapi?.credentialConfigured) {
+        viapi.credentialConfigured = true;
+    }
+    const nativeWrites = candidate.channels
+        .filter((channel) => channel.apiFormat === "dashscope")
+        .map((channel) => ({ channel, apiKey: channel.apiKey.trim() }))
+        .filter(({ apiKey }) => Boolean(apiKey));
+    const channels = candidate.channels.map((channel) => {
+        if (channel.apiFormat !== "dashscope") return channel;
+        const previousChannel = previousChannels.get(channel.id);
+        return {
+            ...channel,
+            apiKey: "",
+            credentialConfigured: Boolean(channel.apiKey.trim() || channel.credentialConfigured || previousChannel?.credentialConfigured) || undefined,
+        };
+    });
+
+    if (candidate.apiKey !== previous.apiKey || candidate.channels !== previous.channels) {
+        // Non-DashScope transports are kept compatible until their typed main-process
+        // adapters are migrated. Native-only credentials never enter this payload.
+        const legacyCredentials = {
+            apiKey: candidate.apiFormat === "dashscope" ? "" : candidate.apiKey,
+            channelKeys: Object.fromEntries(channels.filter((channel) => channel.apiFormat !== "dashscope").map((channel) => [channel.id, channel.apiKey])),
+        };
+        // Write native keys first so a custom DashScope channel becomes native-only
+        // before the compatibility writer persists non-native credentials.
+        void Promise.all(nativeWrites.map(({ channel, apiKey }) => saveNativeChannelCredential(channel.id, apiKey))).then(() => saveStoredSecrets(legacyCredentials));
+    }
+
+    return {
+        ...candidate,
+        apiKey: candidate.apiFormat === "dashscope" ? "" : candidate.apiKey,
+        channels,
+        viapi,
+    };
 }

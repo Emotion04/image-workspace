@@ -1,8 +1,9 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
-const { readEncrypted, writeEncrypted } = require("./secure-secrets.cjs");
 const { requestDashScope, cancelDashScope } = require("./dashscope-http.cjs");
+const { getCredentialStatus, loadLegacyRendererCredentials, migrateNativeChannelCredentials, removeNativeChannelCredential, saveLegacyRendererCredentials, saveNativeChannelCredential, saveViapiCredential, removeViapiCredential } = require("./credential-vault.cjs");
+const { requestViapi, cancelViapi } = require("./viapi.cjs");
 
 const isDev = !app.isPackaged;
 
@@ -39,14 +40,18 @@ ipcMain.handle("fs:write-file", async (_event, { filePath, data }) => {
     return filePath;
 });
 ipcMain.handle("shell:open-path", async (_event, target) => shell.openPath(target));
-ipcMain.handle("secure:read", async (_event, key) => {
-    return readEncrypted(app, key, safeStorage);
-});
-ipcMain.handle("secure:write", async (_event, { key, value }) => {
-    await writeEncrypted(app, key, value, safeStorage);
-});
+ipcMain.handle("credentials:status", async () => getCredentialStatus(app, safeStorage));
+ipcMain.handle("credentials:migrate-native", async (_event, payload) => migrateNativeChannelCredentials(app, safeStorage, payload));
+ipcMain.handle("credentials:save-native", async (_event, payload) => saveNativeChannelCredential(app, safeStorage, payload));
+ipcMain.handle("credentials:remove-native", async (_event, payload) => removeNativeChannelCredential(app, safeStorage, payload));
+ipcMain.handle("credentials:load-legacy-renderer", async () => loadLegacyRendererCredentials(app, safeStorage));
+ipcMain.handle("credentials:save-legacy-renderer", async (_event, payload) => saveLegacyRendererCredentials(app, safeStorage, payload));
+ipcMain.handle("credentials:save-viapi", async (_event, payload) => saveViapiCredential(app, safeStorage, payload));
+ipcMain.handle("credentials:remove-viapi", async () => removeViapiCredential(app, safeStorage));
 ipcMain.handle("ai:dashscope-request", async (_event, payload) => requestDashScope(app, safeStorage, payload));
 ipcMain.handle("ai:dashscope-cancel", async (_event, requestId) => cancelDashScope(requestId));
+ipcMain.handle("ai:viapi-request", async (_event, payload) => requestViapi(app, safeStorage, payload));
+ipcMain.handle("ai:viapi-cancel", async (_event, requestId) => cancelViapi(requestId));
 
 app.whenReady().then(() => {
     createWindow();

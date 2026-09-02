@@ -764,7 +764,8 @@ export default {
     navigation: {
         workbench: "工作台",
         batch: "批量任务",
-        experts: "专家预设",
+        tasks: "任务",
+        history: "历史记录",
         canvas: "我的画布",
         image: "生图工作台",
         video: "视频创作台",
@@ -817,6 +818,7 @@ export default {
         modalDescription: "渠道聚合、默认模型、同步与本地存储",
         tabs: {
             channels: "渠道",
+            viapi: "阿里视觉",
             preferences: "偏好设置",
             promptSources: "提示词来源",
             localStorage: "本地存储",
@@ -835,7 +837,7 @@ export default {
             records: "{{count}} 条",
             refresh: "刷新统计",
             readFailed: "读取本地存储失败",
-            stores: { appState: "应用状态", images: "图片文件", media: "音视频文件", imageLogs: "生图记录", videoLogs: "视频记录", agentMessages: "Agent 消息", promptCache: "提示词缓存" },
+            stores: { appState: "应用状态", images: "图片文件", media: "音视频文件", imageLogs: "旧版生图记录", generationHistory: "生成历史", videoLogs: "视频记录", agentMessages: "Agent 消息", promptCache: "提示词缓存" },
         },
         promptSources: {
             add: "新增来源",
@@ -938,6 +940,8 @@ export default {
             title: "编辑渠道",
             name: "渠道名称",
             protocol: "协议",
+            imageProtocol: "图像调用协议",
+            imageProtocolDescription: "同一模型可选择 Images API（/images）或 Responses image_generation（/responses）。",
             baseUrl: "接口地址",
             models: "渠道模型",
             modelDescription: "已选 {{count}} 个；为每个模型指定能力并可自定义调用脚本。",

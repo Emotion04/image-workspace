@@ -1,4 +1,4 @@
-export type ExpertPreset = {
+export type WorkflowDefinition = {
     id: string;
     name: string;
     short: string;
@@ -6,14 +6,17 @@ export type ExpertPreset = {
     color: string;
     prompt: string;
     outputs: string[];
-    /** An expert is an executable workflow recipe, not only a prompt string. */
+    /** A workflow is an executable recipe, not only a prompt string. */
     kind: "workflow";
     inputPolicy: "reference-image" | "reference-images" | "optional";
     stages: string[];
     promptIds?: string[];
 };
 
-export const EXPERT_PRESETS: ExpertPreset[] = [
+/** @deprecated Use WorkflowDefinition and COMMON_WORKFLOWS in new code. */
+export type ExpertPreset = WorkflowDefinition;
+
+export const COMMON_WORKFLOWS: WorkflowDefinition[] = [
     {
         id: "white-background",
         name: "白底主图",
@@ -93,3 +96,6 @@ export const EXPERT_PRESETS: ExpertPreset[] = [
         promptIds: ["denim-cutout"],
     },
 ];
+
+/** @deprecated Kept as a migration alias for stored canvas and batch data. */
+export const EXPERT_PRESETS = COMMON_WORKFLOWS;

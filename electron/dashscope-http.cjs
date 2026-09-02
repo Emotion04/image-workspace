@@ -1,10 +1,10 @@
-const { readEncrypted, SECRET_KEY } = require("./secure-secrets.cjs");
+const { readNativeChannelCredential } = require("./credential-vault.cjs");
 
 const activeRequests = new Map();
 
 async function requestDashScope(app, safeStorage, input) {
     const request = validateRequest(input);
-    const apiKey = await readChannelKey(app, safeStorage, request.channelId);
+    const apiKey = await readNativeChannelCredential(app, safeStorage, request.channelId);
     if (!apiKey) throw new Error("DashScope API Key 未配置或无法读取");
 
     const controller = new AbortController();
@@ -50,18 +50,6 @@ function cancelDashScope(requestId) {
     if (!controller) return false;
     controller.abort();
     return true;
-}
-
-async function readChannelKey(app, safeStorage, channelId) {
-    if (!safeStorage.isEncryptionAvailable()) return "";
-    const raw = await readEncrypted(app, SECRET_KEY, safeStorage);
-    if (!raw) return "";
-    try {
-        const parsed = JSON.parse(raw);
-        return String(parsed?.channelKeys?.[channelId] || (channelId === "default" ? parsed?.apiKey : "") || "").trim();
-    } catch {
-        return "";
-    }
 }
 
 function validateRequest(input) {

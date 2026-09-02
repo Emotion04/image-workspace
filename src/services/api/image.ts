@@ -52,7 +52,10 @@ type ResponseApiToolDefinition = {
     parameters: Record<string, unknown>;
     strict?: boolean;
 };
-type ResponseApiOutputItem = { type?: "message"; content?: Array<{ type?: string; text?: string }> } | { type?: "function_call"; id?: string; call_id?: string; name?: string; arguments?: string };
+type ResponseApiOutputItem =
+    | { type?: "message"; content?: Array<{ type?: string; text?: string }> }
+    | { type?: "function_call"; id?: string; call_id?: string; name?: string; arguments?: string }
+    | { type?: "image_generation_call"; id?: string; result?: string; status?: string };
 type ResponseApiPayload = {
     id?: string;
     output?: ResponseApiOutputItem[];
@@ -69,6 +72,7 @@ type ImageApiResponse = {
     code?: number;
     msg?: string;
 };
+type ResponseImageCall = Extract<ResponseApiOutputItem, { type?: "image_generation_call" }>;
 type GeminiPart = {
     text?: string;
     inlineData?: { mimeType?: string; data?: string };
@@ -319,6 +323,7 @@ function aiApiUrl(config: AiConfig, path: string) {
 function aiHeaders(config: AiConfig, contentType?: string) {
     return {
         Authorization: `Bearer ${config.apiKey}`,
+        ...(config.requestHeaders || {}),
         ...(contentType ? { "Content-Type": contentType } : {}),
     };
 }
@@ -500,6 +505,96 @@ async function requestStreamingResponse(config: AiConfig, body: Record<string, u
     validateResponsePayload(state.payload);
     const result = parseToolResponse(state.payload);
     return { ...result, content: state.text || result.content };
+}
+
+/**
+ * Responses image generation is intentionally kept beside the existing
+ * Responses text transport. Providers that expose this wire format can use
+ * the same ModelAdapter without leaking protocol details into pages.
+ */
+async function requestResponsesImage(config: AiConfig, prompt: string, references: ReferenceImage[], count: number, operation: "generate" | "edit", options?: RequestOptions) {
+    const outputs: Array<{ id: string; dataUrl: string }> = [];
+    const imageInputs = await Promise.all(
+        references.map(async (reference) => ({ type: "input_image" as const, image_url: await imageToDataUrl(reference) })),
+    );
+    const requestPrompt = withSystemPrompt(config, prompt);
+
+    // Requests are sequential by design: one Responses call normally emits one
+    // image, and serial calls keep relay rate limits predictable for batch jobs.
+    for (let index = 0; index < count; index += 1) {
+        options?.onStatus?.({ state: "requesting", elapsedMs: 0 });
+        const quality = normalizeQuality(config.quality);
+        const size = resolveRequestSize(quality, config.size);
+        const background = normalizeBackground(config.background);
+        const imageTool: Record<string, unknown> = {
+            type: "image_generation",
+            action: operation === "edit" ? "edit" : "generate",
+            ...(quality ? { quality } : {}),
+            ...(size ? { size } : {}),
+            ...(background ? { background } : {}),
+        };
+        const body: Record<string, unknown> = {
+            model: config.model,
+            input: [
+                {
+                    role: "user",
+                    content: [{ type: "input_text", text: requestPrompt }, ...imageInputs],
+                },
+            ],
+            tools: [imageTool],
+            ...(options?.providerParameters || {}),
+        };
+        // A caller-provided parameter must not accidentally replace the
+        // protocol contract or send a second, conflicting tool definition.
+        body.model = config.model;
+        body.input = [
+            {
+                role: "user",
+                content: [{ type: "input_text", text: requestPrompt }, ...imageInputs],
+            },
+        ];
+        body.tools = [imageTool];
+
+        const response = await fetch(aiApiUrl(config, "/responses"), {
+            method: "POST",
+            headers: aiHeaders(config, "application/json"),
+            body: JSON.stringify(body),
+            signal: options?.signal,
+        });
+        if (!response.ok) throw new Error(await readFetchError(response, apiText("requestFailed")));
+        const payload = (await response.json()) as ResponseApiPayload;
+        validateResponsePayload(payload);
+        const image = await parseResponsesImage(payload);
+        outputs.push({ id: nanoid(), dataUrl: image });
+    }
+    return outputs;
+}
+
+async function parseResponsesImage(payload: ResponseApiPayload) {
+    const calls = (payload.output || []).filter((item): item is ResponseImageCall => item.type === "image_generation_call");
+    for (const call of calls) {
+        const result = call.result?.trim();
+        if (!result) continue;
+        if (result.startsWith("data:image/")) return result;
+        if (/^https?:\/\//i.test(result)) {
+            try {
+                return await imageToDataUrl({ dataUrl: result });
+            } catch {
+                return result;
+            }
+        }
+        // OpenAI-compatible relays normally return raw base64 in `result`.
+        if (/^[A-Za-z0-9+/=\r\n]+$/.test(result)) return `data:image/png;base64,${result.replace(/\s+/g, "")}`;
+    }
+    const raw = payload as unknown as Record<string, unknown>;
+    const candidate = raw.image || raw.image_url || raw.result;
+    if (typeof candidate === "string" && candidate) {
+        if (candidate.startsWith("data:image/") || /^https?:\/\//i.test(candidate)) {
+            return /^https?:\/\//i.test(candidate) ? imageToDataUrl({ dataUrl: candidate }) : candidate;
+        }
+        if (/^[A-Za-z0-9+/=\r\n]+$/.test(candidate)) return `data:image/png;base64,${candidate.replace(/\s+/g, "")}`;
+    }
+    throw new Error(apiText("noImageReturned"));
 }
 
 function toGeminiBody(config: AiConfig, messages: ResponseInputMessage[], extra?: Record<string, unknown>) {
@@ -723,6 +818,13 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
             throw new Error(readAxiosError(error, apiText("requestFailed")));
         }
     }
+    if (requestConfig.wireApi === "responses") {
+        try {
+            return await requestResponsesImage(requestConfig, prompt, [], n, "generate", options);
+        } catch (error) {
+            throw new Error(readAxiosError(error, apiText("requestFailed")));
+        }
+    }
     const quality = normalizeQuality(config.quality);
     const requestSize = resolveRequestSize(quality, config.size);
     const background = normalizeBackground(config.background);
@@ -790,6 +892,14 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         if (mask) throw new Error(apiText("geminiMaskUnsupported"));
         try {
             return await requestGeminiImages(requestConfig, requestPrompt, references, n, options);
+        } catch (error) {
+            throw new Error(readAxiosError(error, apiText("requestFailed")));
+        }
+    }
+    if (requestConfig.wireApi === "responses") {
+        if (mask) throw new Error("Responses 图像生成暂不支持蒙版参数");
+        try {
+            return await requestResponsesImage(requestConfig, requestPrompt, references, n, "edit", options);
         } catch (error) {
             throw new Error(readAxiosError(error, apiText("requestFailed")));
         }
@@ -885,7 +995,7 @@ export async function requestImageQuestion(config: AiConfig, messages: AiTextMes
     }
 }
 
-export async function fetchImageModels(config: Pick<AiConfig, "baseUrl" | "apiKey" | "apiFormat"> & { channelId?: string }) {
+export async function fetchImageModels(config: Pick<AiConfig, "baseUrl" | "apiKey" | "apiFormat" | "wireApi" | "requestHeaders"> & { channelId?: string }) {
     try {
         if (config.apiFormat === "dashscope") return fetchDashScopeModels(config);
         if (config.apiFormat === "gemini") {
@@ -897,9 +1007,7 @@ export async function fetchImageModels(config: Pick<AiConfig, "baseUrl" | "apiKe
                 .sort((a, b) => a.localeCompare(b));
         }
         const response = await axios.get<{ data?: Array<{ id?: string }>; error?: { message?: string } }>(buildApiUrl(config.baseUrl, "/models"), {
-            headers: {
-                Authorization: `Bearer ${config.apiKey}`,
-            },
+            headers: { Authorization: `Bearer ${config.apiKey}`, ...(config.requestHeaders || {}) },
         });
         return (response.data.data || [])
             .map((model) => model.id)
@@ -911,7 +1019,7 @@ export async function fetchImageModels(config: Pick<AiConfig, "baseUrl" | "apiKe
 }
 
 export async function fetchChannelModels(channel: ModelChannel) {
-    return fetchImageModels({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, apiFormat: channel.apiFormat, channelId: channel.id });
+    return fetchImageModels({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, apiFormat: channel.apiFormat, wireApi: channel.wireApi || "images", requestHeaders: channel.requestHeaders, channelId: channel.id });
 }
 
 export async function fetchChannelModelOptions(channel: ModelChannel): Promise<ChannelModel[]> {

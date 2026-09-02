@@ -3,6 +3,7 @@ dist/
 release/
 release-local/
 release2/
+release-fast*/
 .vite/
 *.tsbuildinfo
 *.log

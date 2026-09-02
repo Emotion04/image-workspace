@@ -13,7 +13,7 @@ import { ClientRootInit } from "@/components/layout/client-root-init";
 import type { AppLocale } from "@/i18n";
 import { getAntThemeConfig } from "@/lib/app-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
-import { loadStoredSecrets } from "@/lib/native-secure-storage";
+import { loadNativeCredentialStatus, loadStoredSecrets, migrateNativeChannelCredentials } from "@/lib/native-secure-storage";
 import { useConfigStore } from "@/stores/use-config-store";
 
 const queryClient = new QueryClient({
@@ -31,7 +31,6 @@ export function AppProviders({ children }: { children: ReactNode }) {
     const theme = useThemeStore((state) => state.theme);
     const dark = theme === "dark";
     const locale = i18n.resolvedLanguage as AppLocale;
-    const updateConfig = useConfigStore((state) => state.updateConfig);
 
     useEffect(() => {
         document.documentElement.classList.toggle("dark", dark);
@@ -46,14 +45,26 @@ export function AppProviders({ children }: { children: ReactNode }) {
     }, [locale, t]);
 
     useEffect(() => {
-        void loadStoredSecrets().then((secrets) => {
-            if (!secrets) return;
+        const nativeChannelIds = useConfigStore.getState().config.channels.filter((channel) => channel.apiFormat === "dashscope").map((channel) => channel.id);
+        void migrateNativeChannelCredentials(nativeChannelIds).then(async () => {
+            const [secrets, credentialStatus] = await Promise.all([loadStoredSecrets(), loadNativeCredentialStatus()]);
             const current = useConfigStore.getState().config;
-            const channels = current.channels.map((channel) => ({ ...channel, apiKey: secrets.channelKeys?.[channel.id] || channel.apiKey }));
-            updateConfig("apiKey", secrets.apiKey || current.apiKey);
-            updateConfig("channels", channels);
+            const channels = current.channels.map((channel) => ({
+                ...channel,
+                // DashScope keys are intentionally absent from legacy credentials.
+                apiKey: secrets?.channelKeys?.[channel.id] || channel.apiKey,
+                credentialConfigured: credentialStatus[channel.id] || channel.credentialConfigured,
+            }));
+            useConfigStore.setState({
+                config: {
+                    ...current,
+                    apiKey: secrets?.apiKey || current.apiKey,
+                    channels,
+                    viapi: { ...current.viapi, credentialConfigured: Boolean(credentialStatus.viapi) || current.viapi.credentialConfigured },
+                },
+            });
         });
-    }, [updateConfig]);
+    }, []);
 
     return (
         <ConfigProvider locale={locale === "zh-CN" ? zhCN : enUS} theme={getAntThemeConfig(dark)}>

@@ -12,6 +12,7 @@ import { useCopyText } from "@/hooks/use-copy-text";
 import { cn } from "@/lib/utils";
 import { ALL_PROMPTS_OPTION, FASHION_PROMPT_CATEGORY, GENERAL_PROMPT_CATEGORY, getPromptKey, type Prompt } from "@/services/api/prompts";
 import { usePromptFavoritesStore } from "@/stores/use-prompt-favorites-store";
+import { workbenchPath } from "@/domain/tasks/launch-intent";
 
 export default function PromptsPage() {
     const { message } = App.useApp();
@@ -35,7 +36,7 @@ export default function PromptsPage() {
         setSelectedTags((items) => (items.includes(tag) ? items.filter((item) => item !== tag) : [...items, tag]));
     };
 
-    const usePrompt = (item: Prompt) => navigate(`/workbench?promptKey=${encodeURIComponent(getPromptKey(item))}`);
+    const usePrompt = (item: Prompt) => navigate(workbenchPath({ promptKey: getPromptKey(item) }));
     const visibleItems = useMemo(() => {
         if (!showFavorites) return promptItems;
         const keyword = titleKeyword.trim().toLowerCase();

@@ -800,6 +800,10 @@ export default {
         },
     },
     navigation: {
+        workbench: "Workbench",
+        batch: "Batch",
+        tasks: "Tasks",
+        history: "Generation history",
         canvas: "My Canvases",
         image: "Image Studio",
         video: "Video Studio",
@@ -852,6 +856,7 @@ export default {
         modalDescription: "Providers, default models, sync, and local storage",
         tabs: {
             channels: "Providers",
+            viapi: "Alibaba Vision",
             preferences: "Preferences",
             promptSources: "Prompt sources",
             localStorage: "Local storage",
@@ -870,7 +875,7 @@ export default {
             records: "{{count}} records",
             refresh: "Refresh usage",
             readFailed: "Failed to read local storage",
-            stores: { appState: "App state", images: "Image files", media: "Audio and video files", imageLogs: "Image history", videoLogs: "Video history", agentMessages: "Agent messages", promptCache: "Prompt cache" },
+            stores: { appState: "App state", images: "Image files", media: "Audio and video files", imageLogs: "Legacy image logs", generationHistory: "Generation history", videoLogs: "Video history", agentMessages: "Agent messages", promptCache: "Prompt cache" },
         },
         promptSources: {
             add: "Add source",
@@ -979,6 +984,8 @@ export default {
             title: "Edit provider",
             name: "Provider name",
             protocol: "Protocol",
+            imageProtocol: "Image request protocol",
+            imageProtocolDescription: "Use the Images API (/images) or Responses image_generation (/responses) for this OpenAI-compatible channel.",
             baseUrl: "API endpoint",
             models: "Provider models",
             modelDescription: "{{count}} selected; assign a capability to each model and optionally customize its request script.",

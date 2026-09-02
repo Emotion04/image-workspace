@@ -23,10 +23,14 @@
         "models:test-dashscope:catalog": "electron scripts/test-dashscope-models.cjs --catalog",
         "models:test-dashscope:ipc": "electron scripts/test-dashscope-ipc.cjs",
         "models:test-dashscope:ipc-contract": "node scripts/test-dashscope-ipc-contract.cjs",
+        "test:contracts": "node --test scripts/test-credential-vault-contract.cjs scripts/test-dashscope-ipc-contract.cjs scripts/test-viapi-contract.cjs",
         "format": "prettier --write .",
         "format:check": "prettier --check ."
     },
     "dependencies": {
+        "@alicloud/imageenhan20190930": "^3.0.0",
+        "@alicloud/imageseg20191230": "^4.0.1",
+        "@alicloud/openapi-client": "^0.4.15",
         "@ant-design/icons": "^6.1.1",
         "@ant-design/pro-components": "3.0.0-beta.3",
         "@codemirror/lang-javascript": "^6.2.5",
@@ -66,12 +70,12 @@
         "@types/react": "19.1.12",
         "@types/react-dom": "19.1.9",
         "@vitejs/plugin-react": "^5.2.0",
-        "prettier": "^3.8.3",
-        "typescript": "^5",
-        "vite": "^7.3.0",
         "concurrently": "^9.2.1",
         "electron": "^36.4.0",
         "electron-builder": "^26.0.12",
+        "prettier": "^3.8.3",
+        "typescript": "^5",
+        "vite": "^7.3.0",
         "wait-on": "^8.0.3"
     },
     "build": {
@@ -85,6 +89,30 @@
         "files": [
             "dist/**/*",
             "electron/**/*"
+        ],
+        "extraResources": [
+            { "from": "node_modules/@alicloud", "to": "node_modules/@alicloud" },
+            { "from": "node_modules/@darabonba", "to": "node_modules/@darabonba" },
+            { "from": "node_modules/http-proxy-agent", "to": "node_modules/http-proxy-agent" },
+            { "from": "node_modules/https-proxy-agent", "to": "node_modules/https-proxy-agent" },
+            { "from": "node_modules/socks-proxy-agent", "to": "node_modules/socks-proxy-agent" },
+            { "from": "node_modules/ws", "to": "node_modules/ws" },
+            { "from": "node_modules/httpx", "to": "node_modules/httpx" },
+            { "from": "node_modules/lodash", "to": "node_modules/lodash" },
+            { "from": "node_modules/moment", "to": "node_modules/moment" },
+            { "from": "node_modules/moment-timezone", "to": "node_modules/moment-timezone" },
+            { "from": "node_modules/xml2js", "to": "node_modules/xml2js" },
+            { "from": "node_modules/ini", "to": "node_modules/ini" },
+            { "from": "node_modules/kitx", "to": "node_modules/kitx" },
+            { "from": "node_modules/sm3", "to": "node_modules/sm3" },
+            { "from": "node_modules/agent-base", "to": "node_modules/agent-base" },
+            { "from": "node_modules/debug", "to": "node_modules/debug" },
+            { "from": "node_modules/socks", "to": "node_modules/socks" },
+            { "from": "node_modules/sax", "to": "node_modules/sax" },
+            { "from": "node_modules/xmlbuilder", "to": "node_modules/xmlbuilder" },
+            { "from": "node_modules/ip-address", "to": "node_modules/ip-address" },
+            { "from": "node_modules/smart-buffer", "to": "node_modules/smart-buffer" },
+            { "from": "node_modules/ms", "to": "node_modules/ms" }
         ],
         "win": {
             "target": [

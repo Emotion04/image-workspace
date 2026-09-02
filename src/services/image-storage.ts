@@ -16,6 +16,7 @@ export type UploadedImage = {
 const store = localforage.createInstance({ name: "infinite-canvas", storeName: "image_files" });
 const imageLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
 const videoLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "video_generation_logs" });
+const generationHistoryStore = localforage.createInstance({ name: "infinite-canvas", storeName: "generation_history" });
 const objectUrls = new Map<string, string>();
 
 export async function uploadImage(input: string | Blob): Promise<UploadedImage> {
@@ -76,6 +77,9 @@ export async function cleanupUnusedImages(usedData: unknown) {
             collectImageStorageKeys(value, usedKeys);
         }),
         videoLogStore.iterate((value) => {
+            collectImageStorageKeys(value, usedKeys);
+        }),
+        generationHistoryStore.iterate((value) => {
             collectImageStorageKeys(value, usedKeys);
         }),
     ]);

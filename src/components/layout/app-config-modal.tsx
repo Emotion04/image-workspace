@@ -14,6 +14,7 @@ import { syncAppDataToWebdav, type AppSyncDomainKey, type AppSyncProgressEvent }
 import { testWebdavConnection, WEBDAV_MANIFEST_FILE_NAME } from "@/services/webdav-sync";
 import { audioFormatOptions, audioVoiceOptions, normalizeAudioSpeedValue } from "@/lib/audio-generation";
 import {
+    channelHasCredential,
     createModelChannel,
     modelOptionsFromChannels,
     normalizeModelOptionValue,
@@ -24,7 +25,9 @@ import {
     type ConfigTabKey,
     type ModelCapability,
     type ModelChannel,
+    viapiHasCredential,
 } from "@/stores/use-config-store";
+import { removeNativeChannelCredential, removeNativeViapiCredential } from "@/lib/native-secure-storage";
 
 type ModelGroup = {
     capability: ModelCapability;
@@ -70,6 +73,7 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
     const config = useConfigStore((state) => state.config);
     const webdav = useConfigStore((state) => state.webdav);
     const updateConfig = useConfigStore((state) => state.updateConfig);
+    const replaceConfig = useConfigStore((state) => state.replaceConfig);
     const updateWebdavConfig = useConfigStore((state) => state.updateWebdavConfig);
     const shouldPromptContinue = useConfigStore((state) => state.shouldPromptContinue);
     const setConfigDialogOpen = useConfigStore((state) => state.setConfigDialogOpen);
@@ -79,12 +83,10 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
     const locale = i18n.resolvedLanguage as AppLocale;
     useEffect(() => setActiveTab(initialTab), [initialTab]);
 
-    const saveConfig = (nextConfig: AiConfig) => {
-        (Object.keys(nextConfig) as Array<keyof AiConfig>).forEach((key) => updateConfig(key, nextConfig[key]));
-    };
+    const saveConfig = (nextConfig: AiConfig) => replaceConfig(nextConfig);
 
     const finishConfig = () => {
-        const ready = config.channels.some((channel) => channel.baseUrl.trim() && channel.apiKey.trim() && channel.models.length);
+        const ready = config.channels.some((channel) => channel.baseUrl.trim() && channelHasCredential(channel) && channel.models.length);
         setConfigDialogOpen(false);
         if (!ready) return;
         message.success(t(shouldPromptContinue ? "config.savedContinue" : "config.saved"));
@@ -115,7 +117,9 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
             message.warning(t("config.channels.keepOne"));
             return;
         }
+        const deleted = config.channels.find((channel) => channel.id === id);
         updateChannels(config.channels.filter((channel) => channel.id !== id));
+        if (deleted?.apiFormat === "dashscope") void removeNativeChannelCredential(id);
     };
 
     const saveChannel = (channel: ModelChannel) => {
@@ -190,6 +194,35 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                 activeKey={activeTab}
                 onChange={(key) => setActiveTab(key as ConfigTabKey)}
                 items={[
+                    {
+                        key: "viapi",
+                        label: t("config.tabs.viapi"),
+                        children: (
+                            <Form layout="vertical" requiredMark={false}>
+                                <section className="rounded-lg border border-stone-200 p-4 dark:border-stone-800">
+                                    <div className="mb-4">
+                                        <div className="text-sm font-semibold">阿里云视觉智能开放平台</div>
+                                        <div className="mt-1 text-xs leading-5 text-stone-500">用于服饰分割、商品分割、人体分割、智能裁剪、超分辨率和水印擦除。密钥仅由桌面主进程保存，工作台不会把它当作通用生图模型。</div>
+                                    </div>
+                                    <div className="grid gap-4 md:grid-cols-3">
+                                        <Form.Item label="地域" className="mb-0">
+                                            <Input value={config.viapi.regionId} placeholder="cn-shanghai" onChange={(event) => updateConfig("viapi", { ...config.viapi, regionId: event.target.value })} />
+                                        </Form.Item>
+                                        <Form.Item label="AccessKey ID" className="mb-0 md:col-span-2">
+                                            <Input value={config.viapi.accessKeyId} placeholder={config.viapi.credentialConfigured ? "已安全保存；留空不变" : "LTAI..."} onChange={(event) => updateConfig("viapi", { ...config.viapi, accessKeyId: event.target.value })} />
+                                        </Form.Item>
+                                        <Form.Item label="AccessKey Secret" className="mb-0 md:col-span-2">
+                                            <Input.Password value={config.viapi.accessKeySecret} placeholder={config.viapi.credentialConfigured ? "已安全保存；留空不变" : "输入 Secret"} onChange={(event) => updateConfig("viapi", { ...config.viapi, accessKeySecret: event.target.value })} />
+                                        </Form.Item>
+                                    </div>
+                                    <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-stone-500">
+                                        <span>{viapiHasCredential(config) ? "凭据已配置" : "尚未配置凭据"}</span>
+                                        {config.viapi.credentialConfigured ? <Button size="small" danger onClick={() => { void removeNativeViapiCredential(); updateConfig("viapi", { ...config.viapi, accessKeyId: "", accessKeySecret: "", credentialConfigured: false }); }}>清除已保存凭据</Button> : null}
+                                    </div>
+                                </section>
+                            </Form>
+                        ),
+                    },
                     {
                         key: "channels",
                         label: t("config.tabs.channels"),

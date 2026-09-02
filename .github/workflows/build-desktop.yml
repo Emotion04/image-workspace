@@ -3,9 +3,6 @@ name: Build Desktop
 on:
     workflow_dispatch:
     push:
-        branches:
-            - main
-            - master
         tags:
             - "v*"
 
@@ -47,6 +44,9 @@ jobs:
 
             - name: Type check
               run: npm run typecheck
+
+            - name: Run local contract tests
+              run: npm run test:contracts
 
             - name: Build web assets for Electron
               run: npm run build -- --base ./

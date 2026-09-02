@@ -7,6 +7,15 @@ import { cleanupUnusedImages, resolveImageUrl, uploadImage } from "@/services/im
 import { cleanupUnusedMedia, resolveMediaUrl } from "@/services/file-storage";
 
 export type AssetKind = "text" | "image" | "video";
+export type AssetOrigin = "uploaded" | "generated" | "derived" | "imported";
+export type TextAssetRole = "prompt" | "note";
+export type AssetLineage = {
+    taskId?: string;
+    sourceAssetIds?: string[];
+    promptKey?: string;
+    provider?: string;
+    model?: string;
+};
 export type TextAsset = AssetBase<"text"> & { data: { content: string } };
 export type ImageAsset = AssetBase<"image"> & { data: { dataUrl: string; storageKey?: string; width: number; height: number; bytes: number; mimeType: string } };
 export type VideoAsset = AssetBase<"video"> & { data: { url: string; storageKey?: string; width: number; height: number; bytes: number; mimeType: string } };
@@ -18,6 +27,10 @@ type AssetBase<T extends AssetKind> = {
     title: string;
     coverUrl: string;
     tags: string[];
+    collectionIds?: string[];
+    origin?: AssetOrigin;
+    textRole?: T extends "text" ? TextAssetRole : never;
+    lineage?: AssetLineage;
     source?: string;
     note?: string;
     createdAt: string;
@@ -43,7 +56,8 @@ const assetStorage: PersistStorage<AssetStore> = {
         if (!value) return null;
         const parsed = JSON.parse(value) as StorageValue<AssetStore>;
         parsed.state.assets = await Promise.all(
-            parsed.state.assets.map(async (asset) => {
+            parsed.state.assets.map(async (rawAsset) => {
+                const asset = normalizeAsset(rawAsset);
                 if (asset.kind === "video" && asset.data.storageKey) return { ...asset, data: { ...asset.data, url: await resolveMediaUrl(asset.data.storageKey, asset.data.url) } };
                 if (asset.kind !== "image") return asset;
                 if (asset.data.storageKey)
@@ -63,6 +77,15 @@ const assetStorage: PersistStorage<AssetStore> = {
     removeItem: (name) => localForageStorage.removeItem(name),
 };
 
+function normalizeAsset(asset: Asset): Asset {
+    return {
+        ...asset,
+        origin: asset.origin || "imported",
+        ...(asset.kind === "text" ? { textRole: asset.textRole || "note" } : {}),
+        collectionIds: Array.isArray(asset.collectionIds) ? asset.collectionIds : [],
+    } as Asset;
+}
+
 export const useAssetStore = create<AssetStore>()(
     persist(
         (set, get) => ({
@@ -71,7 +94,15 @@ export const useAssetStore = create<AssetStore>()(
             addAsset: (asset) => {
                 const now = new Date().toISOString();
                 const id = nanoid();
-                set((state) => ({ assets: [{ ...asset, id, createdAt: now, updatedAt: now } as Asset, ...state.assets] }));
+                const normalized = {
+                    ...asset,
+                    origin: asset.origin || (asset.kind === "image" || asset.kind === "video" ? "imported" : "imported"),
+                    ...(asset.kind === "text" ? { textRole: asset.textRole || "note" } : {}),
+                    id,
+                    createdAt: now,
+                    updatedAt: now,
+                } as Asset;
+                set((state) => ({ assets: [normalized, ...state.assets] }));
                 return id;
             },
             updateAsset: (id, patch) =>

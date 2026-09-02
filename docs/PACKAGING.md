@@ -5,13 +5,13 @@
 - 日常 Windows 打包：`npm run electron:build:win`
 - macOS Intel：`npm run electron:build:mac:x64`
 - macOS Apple Silicon：`npm run electron:build:mac:arm64`
-- Windows/macOS 全平台：推送代码后运行 `.github/workflows/build-desktop.yml`
+- Windows/macOS 全平台：手动运行 `.github/workflows/build-desktop.yml`，或推送 `v*` 版本标签自动运行
 
 ## 为什么第一次慢
 
 第一次运行会下载 Electron、NSIS 和 portable 打包工具，后续会复用本机或 GitHub runner 的缓存。
 
-项目使用 `scripts/electron-before-build.cjs` 告诉 electron-builder：前端依赖已经被 Vite 编译进 `dist`，Electron 主进程只使用 Node/Electron 内置模块，不需要扫描和复制整棵 `node_modules`。不要删除这个 hook；如果未来加入原生 Node 运行时依赖，必须重新评估并移除它。
+主进程现在包含阿里云视觉 SDK，不能排除运行时依赖。`package.json` 的 `build.extraResources` 只复制 SDK 及其传递依赖到 `resources/node_modules`，`scripts/electron-before-build.cjs` 返回 `false` 让 electron-builder 跳过完整开发依赖树扫描。`electron/viapi.cjs` 在开发环境读取项目依赖，在打包环境读取 `resources/node_modules`。
 
 ## 本地 Windows
 
@@ -56,7 +56,7 @@ npm run electron:build:mac:arm64    # Apple Silicon
 - macOS Intel：`macos-15-intel`
 - macOS arm64：`macos-15`
 
-每个 runner 都会执行依赖安装、类型检查、桌面生产构建、产物结构校验和 artifact 上传。推送 `main`/`master` 会构建测试产物；推送 `v*` 标签会自动创建 GitHub Release。
+`build-desktop.yml` 的每个 runner 都会执行依赖安装（含阿里 SDK）、类型检查、无费用契约测试、桌面生产构建、产物结构校验和 artifact 上传。普通分支提交不会触发安装包矩阵，避免日常开发消耗矩阵构建时间；`quality.yml` 只做轻量类型检查、契约测试和前端构建。`workflow_dispatch` 用于手动验证，推送 `v*` 标签会自动构建三平台并创建 GitHub Release。
 
 macOS 解包目录由 electron-builder 按默认架构决定：x64 通常是 `release/mac`，arm64 通常是 `release/mac-arm64`。CI 不依赖固定目录，而是自动寻找 `.app` 并用 `file` 校验二进制架构；这能避免只修改功能或升级 electron-builder 后出现“构建成功但验证失败”的假故障。
 
@@ -64,8 +64,8 @@ macOS 解包目录由 electron-builder 按默认架构决定：x64 通常是 `re
 
 1. 更新 `package.json` 的 `version`、`VERSION` 和 `CHANGELOG.md`，保持版本一致。
 2. 本地执行 `npm run typecheck`。
-3. 提交并推送到 GitHub。
-4. 创建并推送标签，例如 `git tag v0.16.1; git push origin v0.16.1`。
+3. 提交并推送到 GitHub（普通推送不会打包）。
+4. 重大更新时创建并推送版本标签，例如 `git tag v0.16.1; git push origin v0.16.1`，由 Actions 自动打包并发布。
 5. 在 Actions 和 Release 页面检查三平台产物。
 
 ## 常见问题

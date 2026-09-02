@@ -5,26 +5,24 @@ import { useNavigate } from "react-router-dom";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { uploadImage } from "@/services/image-storage";
 import type { ReferenceImage } from "@/types/image";
-import { executeExpertWorkflow, type WorkflowProgress } from "@/domain/workflows/expert-workflow-executor";
+import { executeWorkflow, type WorkflowProgress } from "@/domain/workflows/expert-workflow-executor";
 import { createImageApiAdapter } from "@/services/generation/image-api-adapter";
 import { createDemoModelAdapter } from "@/services/generation/demo-model-adapter";
-import { createAssetResultPersistence } from "@/services/generation/result-persistence";
-import { useAssetStore } from "@/stores/use-asset-store";
-import { EXPERT_PRESETS, createBatchTask, readBatchTasks, saveBatchTasks, type BatchTask } from "./data";
+import { recordImageGeneration } from "@/services/generation-history";
+import { COMMON_WORKFLOWS, createBatchTask, readBatchTasks, saveBatchTasks, type BatchTask } from "./data";
 
 export default function BatchPage() {
     const { message } = App.useApp();
     const navigate = useNavigate();
     const fileRef = useRef<HTMLInputElement>(null);
     const [tasks, setTasks] = useState<BatchTask[]>(readBatchTasks);
-    const [presetId, setPresetId] = useState(EXPERT_PRESETS[0].id);
+    const [presetId, setPresetId] = useState(COMMON_WORKFLOWS[0].id);
     const [paused, setPaused] = useState(false);
     const [demoMode, setDemoMode] = useState(true);
     const activeTaskIds = useRef(new Set<string>());
-    const preset = EXPERT_PRESETS.find((item) => item.id === presetId) || EXPERT_PRESETS[0];
+    const preset = COMMON_WORKFLOWS.find((item) => item.id === presetId) || COMMON_WORKFLOWS[0];
     const config = useConfigStore((state) => state.config);
     const effective = useEffectiveConfig();
-    const addAsset = useAssetStore((state) => state.addAsset);
     const concurrency = Math.max(1, Math.min(4, Number(config.batchConcurrency) || 2));
     const completed = tasks.filter((task) => task.status === "success").length;
     const active = tasks.filter((task) => task.status === "running").length;
@@ -63,20 +61,11 @@ export default function BatchPage() {
     }
 
     async function runTask(task: BatchTask) {
-        const taskPreset = EXPERT_PRESETS.find((item) => item.id === task.presetId || item.name === task.preset) || preset;
+        const taskPreset = COMMON_WORKFLOWS.find((item) => item.id === task.presetId || item.name === task.preset) || preset;
         const adapter = demoMode
             ? createDemoModelAdapter([{ id: task.id, url: "https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=900&q=85" }], 700)
             : createImageApiAdapter({ ...effective, model: effective.imageModel || effective.model, imageModel: effective.imageModel || effective.model });
-        const persistence = demoMode
-            ? undefined
-            : createAssetResultPersistence({
-                  addAsset,
-                  title: (index) => `${task.sourceName} · ${taskPreset.name} ${index + 1}`,
-                  tags: [taskPreset.short, "批量"],
-                  source: "批量工作流",
-                  metadata: { source: "batch-workflow", taskId: task.id, presetId: taskPreset.id },
-              });
-        const execution = await executeExpertWorkflow({
+        const execution = await executeWorkflow({
             preset: taskPreset,
             prompt: "",
             references: task.references || [],
@@ -85,9 +74,11 @@ export default function BatchPage() {
             size: effective.size || "1:1",
             quality: effective.quality,
             background: effective.background,
-            persistence,
             onProgress: (progress) => updateTaskProgress(task.id, progress),
         });
+        if (!demoMode && execution.status === "success") {
+            await recordImageGeneration({ title: `${task.sourceName} · ${taskPreset.name}`, prompt: execution.prompt, taskId: taskPreset.id, taskFamily: "common", provider: adapter.id.split(":")[0], model: effective.imageModel || effective.model, status: "success", images: execution.images, references: task.references });
+        }
         setTasks((current) =>
             current.map((item) =>
                 item.id === task.id
@@ -116,7 +107,7 @@ export default function BatchPage() {
                     <div>
                         <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#67747d]">DENIM STUDIO / BATCH QUEUE</div>
                         <h1 className="font-[Georgia] text-4xl tracking-tight">批量任务</h1>
-                        <p className="mt-2 text-sm text-[#67747d]">把一张图、多个素材或一组 SKU 统一交给专家预设处理。任务可以暂停、恢复和失败重试。</p>
+                        <p className="mt-2 text-sm text-[#67747d]">把一张图、多个素材或一组 SKU 统一交给常用功能处理。任务可以暂停、恢复和失败重试。</p>
                     </div>
                     <div className="flex gap-2">
                         <Button icon={<CirclePause className="size-4" />} onClick={() => setPaused((value) => !value)}>
@@ -141,7 +132,7 @@ export default function BatchPage() {
                             </div>
                             <div className="flex items-center gap-2">
                                 <span className="text-xs text-[#7d8990]">新任务预设</span>
-                                <Select value={presetId} onChange={setPresetId} options={EXPERT_PRESETS.map((item) => ({ label: item.name, value: item.id }))} className="w-36" />
+                                <Select value={presetId} onChange={setPresetId} options={COMMON_WORKFLOWS.map((item) => ({ label: item.name, value: item.id }))} className="w-36" />
                             </div>
                         </div>
                         <div className="mb-5 rounded-xl border border-[#e4e9eb] bg-[#f8fafb] p-4 dark:border-stone-700 dark:bg-[#14181b]">

@@ -1,19 +1,26 @@
-import { ArrowUpRight, CheckCircle2, ChevronRight, CircleDashed, Download, FolderPlus, LayoutGrid, RotateCcw, Sparkles, Upload, WandSparkles, X } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, ChevronRight, CircleDashed, Download, FolderPlus, LayoutGrid, Pin, RotateCcw, Sparkles, Upload, WandSparkles, X } from "lucide-react";
 import { App, Button, Empty, Input, Progress, Tag, Tooltip } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { useConfigStore, useEffectiveConfig, viapiHasCredential } from "@/stores/use-config-store";
 import { uploadImage } from "@/services/image-storage";
 import type { ReferenceImage } from "@/types/image";
 import { PromptSelectDialog } from "@/components/prompts/prompt-select-dialog";
+import { ModelPicker } from "@/components/model-picker";
 import { findPromptByKey } from "@/services/api/prompts";
 import { useAssetStore } from "@/stores/use-asset-store";
-import { composeExpertPrompt, executeExpertWorkflow, type WorkflowProgress } from "@/domain/workflows/expert-workflow-executor";
+import { composeWorkflowPrompt, executeWorkflow, type WorkflowProgress } from "@/domain/workflows/expert-workflow-executor";
 import { createImageApiAdapter } from "@/services/generation/image-api-adapter";
+import { createViapiActionAdapter, type ViapiActionId } from "@/services/generation/viapi-action-adapter";
 import { createDemoModelAdapter } from "@/services/generation/demo-model-adapter";
 import { createAssetResultPersistence } from "@/services/generation/result-persistence";
 import { requestImageQuestion } from "@/services/api/image";
-import { EXPERT_PRESETS, SAMPLE_RESULTS, type ExpertPreset } from "./data";
+import { getGenerationHistory, recordImageGeneration } from "@/services/generation-history";
+import { COMMON_WORKFLOWS, type WorkflowDefinition } from "@/domain/workflows/expert-presets";
+import { getTaskDefinition, getTasksByFamily, TASK_FAMILY_LABELS, type TaskFamily } from "@/domain/tasks/task-registry";
+import { useTaskPreferencesStore } from "@/stores/use-task-preferences-store";
+import { readLaunchIntent } from "@/domain/tasks/launch-intent";
+import { SAMPLE_RESULTS } from "./data";
 
 type Result = { id: string; url: string; title: string; status: "pending" | "success" | "failed"; error?: string };
 
@@ -23,14 +30,18 @@ export default function WorkbenchPage() {
     const [searchParams] = useSearchParams();
     const fileRef = useRef<HTMLInputElement>(null);
     const config = useConfigStore((state) => state.config);
+    const updateConfig = useConfigStore((state) => state.updateConfig);
     const effective = useEffectiveConfig();
     const openConfig = useConfigStore((state) => state.openConfigDialog);
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
+    const assets = useAssetStore((state) => state.assets);
     const addAsset = useAssetStore((state) => state.addAsset);
-    const [preset, setPreset] = useState<ExpertPreset>(EXPERT_PRESETS[0]);
+    const [preset, setPreset] = useState<WorkflowDefinition>(COMMON_WORKFLOWS[0]);
+    const [taskFamily, setTaskFamily] = useState<TaskFamily>("common");
+    const [selectedTaskId, setSelectedTaskId] = useState(COMMON_WORKFLOWS[0]?.id || "white-background");
     const [prompt, setPrompt] = useState("");
     const [promptDialogOpen, setPromptDialogOpen] = useState(false);
-    const [promptMode, setPromptMode] = useState<"expert" | "library">("expert");
+    const [promptMode, setPromptMode] = useState<"workflow" | "library" | "direct">("workflow");
     const [libraryPromptTitle, setLibraryPromptTitle] = useState("");
     const [references, setReferences] = useState<ReferenceImage[]>([]);
     const [results, setResults] = useState<Result[]>([]);
@@ -39,21 +50,57 @@ export default function WorkbenchPage() {
     const [demoMode, setDemoMode] = useState(true);
     const [analyzing, setAnalyzing] = useState(false);
     const [ratio, setRatio] = useState("1:1");
+    const pinnedTaskIds = useTaskPreferencesStore((state) => state.pinnedTaskIds);
+    const togglePinnedTask = useTaskPreferencesStore((state) => state.togglePinned);
 
-    const finalPrompt = useMemo(() => composeExpertPrompt({ preset, prompt, promptMode }), [preset, prompt, promptMode]);
+    const selectedTask = useMemo(() => getTaskDefinition(selectedTaskId) || getTasksByFamily("common")[0], [selectedTaskId]);
+    const visibleTasks = useMemo(() => {
+        const tasks = getTasksByFamily(taskFamily);
+        return [...tasks].sort((left, right) => Number(pinnedTaskIds.includes(right.id)) - Number(pinnedTaskIds.includes(left.id)));
+    }, [pinnedTaskIds, taskFamily]);
+    const executionPreset = useMemo<WorkflowDefinition>(() => {
+        if (selectedTask?.family === "common") return preset;
+        return {
+            id: selectedTask?.id || "free-generation",
+            name: selectedTask?.title || "自由生图",
+            short: selectedTask?.short || "自由生图",
+            description: selectedTask?.description || "",
+            color: selectedTask?.color || "#e5e7eb",
+            prompt: "",
+            outputs: [],
+            kind: "workflow",
+            inputPolicy: selectedTask?.inputPolicy || "optional",
+            stages: [selectedTask?.title || "执行任务"],
+        };
+    }, [preset, selectedTask]);
+    const finalPrompt = useMemo(() => composeWorkflowPrompt({ preset: executionPreset, prompt: prompt || (selectedTask?.family === "alibaba" ? executionPreset.name : ""), promptMode: selectedTask?.family === "common" ? promptMode : "direct" }), [executionPreset, prompt, promptMode, selectedTask]);
     const [workflowProgress, setWorkflowProgress] = useState<WorkflowProgress | null>(null);
 
+    function selectTaskFamily(family: TaskFamily) {
+        setTaskFamily(family);
+        const first = getTasksByFamily(family)[0];
+        if (!first) return;
+        setSelectedTaskId(first.id);
+        const workflow = first.workflowId ? COMMON_WORKFLOWS.find((item) => item.id === first.workflowId) : undefined;
+        if (workflow) setPreset(workflow);
+    }
+
     function applyLibraryPrompt(value: string, title: string, promptId?: string) {
-        const matchedPreset = promptId ? EXPERT_PRESETS.find((item) => item.promptIds?.includes(promptId)) : undefined;
+        const matchedPreset = promptId ? COMMON_WORKFLOWS.find((item) => item.promptIds?.includes(promptId)) : undefined;
         if (matchedPreset) setPreset(matchedPreset);
+        if (matchedPreset) {
+            setTaskFamily("common");
+            setSelectedTaskId(matchedPreset.id);
+        }
         setPrompt(value);
         setPromptMode("library");
         setLibraryPromptTitle(title);
     }
 
     const promptKey = searchParams.get("promptKey") || "";
+    const historyId = searchParams.get("historyId") || "";
     useEffect(() => {
-        if (!promptKey) return;
+        if (!promptKey || historyId) return;
         let active = true;
         void findPromptByKey(promptKey).then((item) => {
             if (!active || !item) return;
@@ -65,16 +112,78 @@ export default function WorkbenchPage() {
         };
     }, [message, promptKey]);
 
+    useEffect(() => {
+        if (!historyId) return;
+        let active = true;
+        void getGenerationHistory(historyId).then((record) => {
+            if (!active || !record) return;
+            const task = getTaskDefinition(record.taskId);
+            if (task) {
+                setSelectedTaskId(task.id);
+                setTaskFamily(task.family);
+                const workflow = task.workflowId ? COMMON_WORKFLOWS.find((item) => item.id === task.workflowId) : undefined;
+                if (workflow) setPreset(workflow);
+            }
+            setPrompt(record.prompt || "");
+            setPromptMode("direct");
+            setLibraryPromptTitle("历史记录");
+            setReferences(record.references || []);
+            if (record.model && record.taskFamily !== "alibaba") updateConfig("imageModel", record.model);
+            message.info("已载入历史记录，可直接再次生成");
+        }).catch(() => {
+            if (active) message.warning("历史记录已不存在或无法读取");
+        });
+        return () => {
+            active = false;
+        };
+    }, [historyId, message, updateConfig]);
+
+    useEffect(() => {
+        const intent = readLaunchIntent(window.location.search);
+        if (intent.taskId) {
+            const task = getTaskDefinition(intent.taskId);
+            if (task) {
+                setSelectedTaskId(task.id);
+                setTaskFamily(task.family);
+                const workflow = task.workflowId ? COMMON_WORKFLOWS.find((item) => item.id === task.workflowId) : undefined;
+                if (workflow) setPreset(workflow);
+            }
+        }
+    }, []);
+
+    useEffect(() => {
+        const assetId = readLaunchIntent(window.location.search).assetId;
+        if (!assetId) return;
+        const asset = assets.find((item) => item.id === assetId);
+        if (!asset) return;
+        if (asset.kind === "text") {
+            setPrompt(asset.data.content);
+            setPromptMode("library");
+            setLibraryPromptTitle(asset.title);
+        } else if (asset.kind === "image") {
+            setReferences([{ id: asset.id, name: asset.title, type: asset.data.mimeType, dataUrl: asset.data.dataUrl, storageKey: asset.data.storageKey }]);
+        }
+    }, [assets]);
+
     async function addFiles(files: FileList | null) {
         const images = Array.from(files || []).filter((file) => file.type.startsWith("image/"));
         if (!images.length) return;
         const loaded = await Promise.all(
             images.map(async (file) => {
                 const stored = await uploadImage(file);
-                return { id: `${file.name}-${Date.now()}`, name: file.name, type: stored.mimeType, dataUrl: stored.url, storageKey: stored.storageKey };
+                return { id: `${file.name}-${Date.now()}`, name: file.name, type: stored.mimeType, dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes };
             }),
         );
         setReferences((current) => [...current, ...loaded]);
+        loaded.forEach((image) => addAsset({
+            kind: "image",
+            title: image.name,
+            coverUrl: image.dataUrl,
+            tags: ["上传素材"],
+            origin: "uploaded",
+            source: "工作台上传",
+            data: { dataUrl: image.dataUrl, storageKey: image.storageKey, width: image.width, height: image.height, bytes: image.bytes, mimeType: image.type },
+        }));
         message.success(`已添加 ${loaded.length} 张参考图`);
     }
 
@@ -101,7 +210,7 @@ export default function WorkbenchPage() {
                 const result = await requestImageQuestion({ ...effective, model: visionModel, textModel: visionModel }, [{ role: "user", content }], () => undefined);
                 setPrompt(result);
             }
-            setPromptMode("expert");
+            setPromptMode("workflow");
             setLibraryPromptTitle("");
             message.success("已根据参考图生成提示词");
         } catch (error) {
@@ -117,20 +226,28 @@ export default function WorkbenchPage() {
             return;
         }
         const selectedModel = effective.imageModel || effective.model;
-        if (!demoMode && !isAiConfigReady(effective, selectedModel)) {
+        const ready = selectedTask?.family === "alibaba" ? viapiHasCredential(effective) : isAiConfigReady(effective, selectedModel);
+        if (!demoMode && !ready) {
             openConfig(true);
-            message.warning("真实生成需要先在设置中配置模型 Key");
+            message.warning(selectedTask?.family === "alibaba" ? "请在设置中配置阿里视觉 AccessKey" : "真实生成需要先在设置中配置模型 Key");
             return;
         }
-        const count = Math.min(4, Math.max(1, Number(config.count) || 1));
+        // VIAPI image-processing actions return one derived image per input.
+        // Do not let the general generation-count preference turn a single
+        // processing action into an invalid multi-output request.
+        const count = selectedTask?.family === "alibaba" ? 1 : Math.min(4, Math.max(1, Number(config.count) || 1));
         setRunning(true);
-        setResults(Array.from({ length: count }, (_, index) => ({ id: `${Date.now()}-${index}`, title: `${preset.name} ${index + 1}`, url: "", status: "pending" })));
+        setResults(Array.from({ length: count }, (_, index) => ({ id: `${Date.now()}-${index}`, title: `${executionPreset.name} ${index + 1}`, url: "", status: "pending" })));
         try {
-            const adapter = demoMode ? createDemoModelAdapter(SAMPLE_RESULTS) : createImageApiAdapter({ ...effective, model: effective.imageModel || effective.model, imageModel: effective.imageModel || effective.model });
-            const execution = await executeExpertWorkflow({
-                preset,
-                prompt,
-                promptMode,
+            const adapter = demoMode
+                ? createDemoModelAdapter(SAMPLE_RESULTS)
+                : selectedTask?.family === "alibaba"
+                  ? createViapiActionAdapter(selectedTask.actionId as ViapiActionId)
+                  : createImageApiAdapter({ ...effective, model: effective.imageModel || effective.model, imageModel: effective.imageModel || effective.model });
+            const execution = await executeWorkflow({
+                preset: executionPreset,
+                prompt: finalPrompt,
+                promptMode: selectedTask?.family === "common" ? promptMode : "direct",
                 references,
                 adapter,
                 count,
@@ -140,7 +257,10 @@ export default function WorkbenchPage() {
                 onProgress: setWorkflowProgress,
             });
             if (execution.status !== "success") throw new Error(execution.error || "生成失败");
-            setResults(execution.images.map((item, index) => ({ id: item.id, title: `${preset.name} ${index + 1}`, url: item.dataUrl, status: "success" })));
+            setResults(execution.images.map((item, index) => ({ id: item.id, title: `${executionPreset.name} ${index + 1}`, url: item.dataUrl, status: "success" })));
+            if (!demoMode) {
+                await recordImageGeneration({ title: executionPreset.name, prompt: execution.prompt, taskId: selectedTask?.id, taskFamily: selectedTask?.family, provider: adapter.id.split(":")[0], model: selectedTask?.family === "alibaba" ? undefined : selectedModel, status: "success", images: execution.images, references });
+            }
             message.success(demoMode ? "演示任务完成，未调用外部模型" : "生成完成");
         } catch (error) {
             const text = error instanceof Error ? error.message : "生成失败";
@@ -156,7 +276,7 @@ export default function WorkbenchPage() {
         if (!item.url) return;
         const anchor = document.createElement("a");
         anchor.href = item.url;
-        anchor.download = `${preset.short}-${item.id}.png`;
+        anchor.download = `${executionPreset.short}-${item.id}.png`;
         anchor.target = "_blank";
         anchor.click();
     }
@@ -173,7 +293,7 @@ export default function WorkbenchPage() {
         }
         if (savedResultIds.includes(item.id)) return;
         try {
-            const persistence = createAssetResultPersistence({ addAsset, title: () => item.title, tags: [preset.short, "工作台"], source: "生图工作台", metadata: { source: "workbench", presetId: preset.id, prompt: finalPrompt } });
+            const persistence = createAssetResultPersistence({ addAsset, title: () => item.title, tags: [executionPreset.short, "工作台"], source: "生图工作台", metadata: { source: "workbench", taskId: selectedTask?.id, prompt: finalPrompt } });
             await persistence.persist({ images: [{ id: item.id, dataUrl: item.url }] });
             setSavedResultIds((current) => [...current, item.id]);
             message.success("已保存到我的资产");
@@ -192,7 +312,7 @@ export default function WorkbenchPage() {
                             DENIM STUDIO / WORKBENCH
                         </div>
                         <h1 className="font-[Georgia] text-4xl tracking-tight">今天要把哪件商品变成成片？</h1>
-                        <p className="mt-2 max-w-xl text-sm text-[#67747d] dark:text-stone-400">上传一张或一组商品图，选择一个专家预设。模型会在后台理解商品并完成电商场景生成。</p>
+                        <p className="mt-2 max-w-xl text-sm text-[#67747d] dark:text-stone-400">上传一张或一组商品图，选择一个功能。模型会在后台理解商品并完成电商场景生成。</p>
                     </div>
                     <div className="flex items-center gap-2">
                         <Tag color={demoMode ? "gold" : "green"} className="m-0 rounded-full px-3 py-1">
@@ -209,34 +329,69 @@ export default function WorkbenchPage() {
                     <section className="min-w-0 rounded-[18px] border border-[#dfe4e7] bg-white p-5 shadow-[0_14px_40px_rgba(42,55,64,.06)] dark:border-stone-800 dark:bg-[#191e22]">
                         <div className="mb-5 flex items-center justify-between">
                             <div>
-                                <div className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9a6b43]">01 / 选择专家</div>
-                                <h2 className="mt-1 text-lg font-semibold">商品图专家预设</h2>
+                                <div className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9a6b43]">01 / 选择功能</div>
+                                <h2 className="mt-1 text-lg font-semibold">电商图像任务</h2>
                             </div>
-                            <Button type="text" icon={<ArrowUpRight className="size-4" />} onClick={() => navigate("/experts")}>
-                                管理预设
+                            <Button type="text" icon={<ArrowUpRight className="size-4" />} onClick={() => navigate("/tasks")}>
+                                管理任务
                             </Button>
                         </div>
+                        <div className="mb-4 flex flex-wrap gap-2 border-b border-[#e7ebed] pb-3 dark:border-stone-800">
+                            {(Object.keys(TASK_FAMILY_LABELS) as TaskFamily[]).map((family) => (
+                                <button key={family} type="button" onClick={() => selectTaskFamily(family)} className={`rounded-full border px-3 py-1.5 text-xs transition ${taskFamily === family ? "border-[#bd7841] bg-[#bd7841] text-white" : "border-[#d9e0e3] text-[#67747d] hover:border-[#bd7841]"}`}>
+                                    {TASK_FAMILY_LABELS[family]}
+                                </button>
+                            ))}
+                        </div>
                         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-                            {EXPERT_PRESETS.map((item) => (
-                                <button
+                            {visibleTasks.map((item) => (
+                                <div
                                     key={item.id}
-                                    type="button"
                                     onClick={() => {
-                                        setPreset(item);
-                                        setPromptMode("expert");
+                                        setSelectedTaskId(item.id);
+                                        if (item.family === "common") {
+                                            const workflow = COMMON_WORKFLOWS.find((workflowItem) => workflowItem.id === item.id);
+                                            if (workflow) setPreset(workflow);
+                                            setPromptMode("workflow");
+                                        } else {
+                                            setPromptMode("direct");
+                                        }
                                         setLibraryPromptTitle("");
                                     }}
-                                    className={`group rounded-xl border p-3 text-left transition ${preset.id === item.id ? "border-[#be7b42] bg-[#fff8f1] shadow-[0_0_0_2px_rgba(190,123,66,.12)] dark:bg-[#2b211a]" : "border-[#e5e8ea] hover:border-[#b6c0c5] dark:border-stone-700"}`}
+                                    onKeyDown={(event) => {
+                                        if (event.key === "Enter" || event.key === " ") {
+                                            event.preventDefault();
+                                            event.currentTarget.click();
+                                        }
+                                    }}
+                                    role="button"
+                                    tabIndex={0}
+                                    className={`group rounded-xl border p-3 text-left transition ${selectedTaskId === item.id ? "border-[#be7b42] bg-[#fff8f1] shadow-[0_0_0_2px_rgba(190,123,66,.12)] dark:bg-[#2b211a]" : "border-[#e5e8ea] hover:border-[#b6c0c5] dark:border-stone-700"}`}
                                 >
                                     <div className="mb-4 flex items-center justify-between">
                                         <span className="flex size-9 items-center justify-center rounded-lg" style={{ background: item.color }}>
                                             <Sparkles className="size-4 text-[#34424b]" />
                                         </span>
-                                        {preset.id === item.id ? <CheckCircle2 className="size-4 text-[#bd7640]" /> : <ChevronRight className="size-4 text-[#9aa4aa] transition group-hover:translate-x-0.5" />}
+                                        <div className="flex items-center gap-1">
+                                            <Tooltip title={pinnedTaskIds.includes(item.id) ? "取消常用" : "设为常用"}>
+                                                <button
+                                                    type="button"
+                                                    aria-label={pinnedTaskIds.includes(item.id) ? "取消常用" : "设为常用"}
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        togglePinnedTask(item.id);
+                                                    }}
+                                                    className="grid size-7 place-items-center rounded-md text-[#9aa4aa] transition hover:bg-black/5 hover:text-[#bd7640] dark:hover:bg-white/10"
+                                                >
+                                                    <Pin className="size-3.5" fill={pinnedTaskIds.includes(item.id) ? "currentColor" : "none"} />
+                                                </button>
+                                            </Tooltip>
+                                            {selectedTaskId === item.id ? <CheckCircle2 className="size-4 text-[#bd7640]" /> : <ChevronRight className="size-4 text-[#9aa4aa] transition group-hover:translate-x-0.5" />}
+                                        </div>
                                     </div>
-                                    <div className="font-medium">{item.name}</div>
+                                    <div className="font-medium">{item.title}</div>
                                     <div className="mt-1 text-xs leading-5 text-[#7a858c]">{item.description}</div>
-                                </button>
+                                </div>
                             ))}
                         </div>
 
@@ -293,11 +448,22 @@ export default function WorkbenchPage() {
                                     </Button>
                                 </div>
                                 {libraryPromptTitle ? <div className="mt-2 text-xs text-[#a26a3b]">已使用提示词库：{libraryPromptTitle}</div> : null}
+                                {selectedTask?.family === "alibaba" ? (
+                                    <div className="mt-3 flex items-center justify-between rounded-lg border border-[#e4e9eb] bg-[#f8fafb] px-3 py-2 text-xs text-[#67747d] dark:border-stone-700 dark:bg-[#14181b]">
+                                        <span>处理服务</span>
+                                        <span className="font-medium text-[#34424b] dark:text-stone-200">阿里视觉智能开放平台</span>
+                                    </div>
+                                ) : (
+                                    <div className="mt-3 flex items-center gap-3">
+                                        <span className="shrink-0 text-xs text-[#7b878e]">图像模型</span>
+                                        <ModelPicker config={config} value={config.imageModel} onChange={(model) => updateConfig("imageModel", model)} capability="image" fullWidth />
+                                    </div>
+                                )}
                                 <Input.TextArea
                                     value={prompt}
                                     onChange={(event) => {
                                         setPrompt(event.target.value);
-                                        setPromptMode("expert");
+                                        setPromptMode("workflow");
                                         setLibraryPromptTitle("");
                                     }}
                                     placeholder="例如：深灰水泥背景，突出赤耳和后袋走线，画面留出左侧文案空间"
@@ -319,8 +485,8 @@ export default function WorkbenchPage() {
                                 </div>
                                 <div className="mt-5 flex items-center justify-between gap-3">
                                     <div className="text-xs text-[#8a959b]">
-                                        <span className="font-medium text-[#53616a]">当前专家：</span>
-                                        {preset.name}
+                                        <span className="font-medium text-[#53616a]">当前功能：</span>
+                                        {selectedTask?.title || executionPreset.name}
                                         <br />
                                         <span className="font-medium text-[#53616a]">模型理解：</span>自动补全商品事实与提示词
                                     </div>

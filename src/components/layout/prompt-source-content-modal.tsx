@@ -9,6 +9,7 @@ import { useCopyText } from "@/hooks/use-copy-text";
 import { fetchSourcePrompts, getPromptKey, refreshSource, type Prompt } from "@/services/api/prompts";
 import { usePromptFavoritesStore } from "@/stores/use-prompt-favorites-store";
 import type { PromptSource } from "@/services/api/prompt-source-presets";
+import { workbenchPath } from "@/domain/tasks/launch-intent";
 
 export function PromptSourceContentModal({ source, onClose }: { source: PromptSource | null; onClose: () => void }) {
     const { message } = App.useApp();
@@ -21,7 +22,7 @@ export function PromptSourceContentModal({ source, onClose }: { source: PromptSo
     const toggleFavorite = usePromptFavoritesStore((state) => state.toggleFavorite);
     const usePrompt = (item: Prompt) => {
         onClose();
-        navigate(`/workbench?promptKey=${encodeURIComponent(getPromptKey(item))}`);
+        navigate(workbenchPath({ promptKey: getPromptKey(item) }));
     };
 
     const load = useCallback(

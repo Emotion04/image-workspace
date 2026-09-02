@@ -1,8 +1,8 @@
 import type { ReferenceImage } from "@/types/image";
-import type { ExpertPreset } from "./expert-presets";
+import type { WorkflowDefinition } from "./expert-presets";
 import type { ModelAdapter, ModelAdapterInput, ModelImage } from "@/domain/generation/model-adapter";
 
-export type WorkflowPromptMode = "expert" | "library";
+export type WorkflowPromptMode = "workflow" | "library" | "direct" | "expert";
 
 export type WorkflowProgress = {
     phase: "validating" | "queued" | "running" | "persisting" | "completed";
@@ -18,7 +18,7 @@ export type WorkflowRetryPolicy = {
 };
 
 export type WorkflowPersistenceContext = {
-    preset: ExpertPreset;
+    preset: WorkflowDefinition;
     prompt: string;
     references: ReferenceImage[];
     images: ModelImage[];
@@ -29,8 +29,8 @@ export type WorkflowPersistence = {
     persist: (context: WorkflowPersistenceContext) => Promise<ModelImage[] | void>;
 };
 
-export type ExpertWorkflowInput = {
-    preset: ExpertPreset;
+export type WorkflowInput = {
+    preset: WorkflowDefinition;
     prompt?: string;
     promptMode?: WorkflowPromptMode;
     references: ReferenceImage[];
@@ -47,7 +47,7 @@ export type ExpertWorkflowInput = {
     onProgress?: (progress: WorkflowProgress) => void;
 };
 
-export type ExpertWorkflowResult = {
+export type WorkflowResult = {
     status: "success" | "failed" | "canceled";
     images: ModelImage[];
     prompt: string;
@@ -61,16 +61,17 @@ export type ExpertWorkflowResult = {
 
 const DEFAULT_RETRY: WorkflowRetryPolicy = { maxAttempts: 3, baseDelayMs: 500, maxDelayMs: 5000 };
 
-export function composeExpertPrompt({ preset, prompt = "", promptMode = "expert" }: Pick<ExpertWorkflowInput, "preset" | "prompt" | "promptMode">) {
+export function composeWorkflowPrompt({ preset, prompt = "", promptMode = "workflow" }: Pick<WorkflowInput, "preset" | "prompt" | "promptMode">) {
     const value = prompt.trim();
+    if (promptMode === "direct") return value;
     if (promptMode === "library") {
-        const workflowContext = `执行“${preset.name}”专家工作流。处理阶段：${preset.stages.join("、")}。`;
+        const workflowContext = `执行“${preset.name}”工作流。处理阶段：${preset.stages.join("、")}。`;
         return [workflowContext, value ? `提示词库要求：${value}` : ""].filter(Boolean).join("\n\n");
     }
     return [preset.prompt, value].filter(Boolean).join("\n\n补充要求：");
 }
 
-export async function executeExpertWorkflow(input: ExpertWorkflowInput): Promise<ExpertWorkflowResult> {
+export async function executeWorkflow(input: WorkflowInput): Promise<WorkflowResult> {
     const startedAt = Date.now();
     const retry = normalizeRetryPolicy(input.retry);
     const prompt = composeExpertPrompt(input);
@@ -143,10 +144,10 @@ export async function executeExpertWorkflow(input: ExpertWorkflowInput): Promise
     return failedResult(input, prompt, startedAt, retry.maxAttempts, lastError);
 }
 
-function validateInput(preset: ExpertPreset, references: ReferenceImage[], prompt: string) {
+function validateInput(preset: WorkflowDefinition, references: ReferenceImage[], prompt: string) {
     if (!prompt.trim()) return "请输入生成要求";
-    if (preset.inputPolicy === "reference-image" && references.length !== 1) return "当前专家需要恰好 1 张参考图";
-    if (preset.inputPolicy === "reference-images" && references.length < 1) return "当前专家至少需要 1 张参考图";
+    if (preset.inputPolicy === "reference-image" && references.length !== 1) return "当前功能需要恰好 1 张参考图";
+    if (preset.inputPolicy === "reference-images" && references.length < 1) return "当前功能至少需要 1 张参考图";
     return "";
 }
 
@@ -193,10 +194,16 @@ function isAbortError(error: unknown) {
     return (typeof DOMException !== "undefined" && error instanceof DOMException && error.name === "AbortError") || (error instanceof Error && /取消|abort/i.test(error.message));
 }
 
-function failedResult(input: ExpertWorkflowInput, prompt: string, startedAt: number, attempts: number, error: string): ExpertWorkflowResult {
+function failedResult(input: WorkflowInput, prompt: string, startedAt: number, attempts: number, error: string): WorkflowResult {
     return { status: "failed", images: [], prompt, presetId: input.preset.id, adapterId: input.adapter.id, attempts, startedAt, durationMs: Date.now() - startedAt, error };
 }
 
-function canceledResult(input: ExpertWorkflowInput, prompt: string, startedAt: number, attempts: number): ExpertWorkflowResult {
+function canceledResult(input: WorkflowInput, prompt: string, startedAt: number, attempts: number): WorkflowResult {
     return { status: "canceled", images: [], prompt, presetId: input.preset.id, adapterId: input.adapter.id, attempts, startedAt, durationMs: Date.now() - startedAt, error: "请求已取消" };
 }
+
+/** Compatibility aliases for persisted canvas plugins and older integrations. */
+export type ExpertWorkflowInput = WorkflowInput;
+export type ExpertWorkflowResult = WorkflowResult;
+export const composeExpertPrompt = composeWorkflowPrompt;
+export const executeExpertWorkflow = executeWorkflow;

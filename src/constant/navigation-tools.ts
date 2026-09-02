@@ -1,4 +1,4 @@
-import { Boxes, FileText, Images, Maximize2, Settings2, Sparkles, Workflow } from "lucide-react";
+import { Boxes, FileText, History, Images, Maximize2, Settings2, Sparkles, Workflow } from "lucide-react";
 
 export const navigationTools = [
     {
@@ -18,11 +18,15 @@ export const navigationTools = [
         icon: Images,
     },
     {
+        slug: "history",
+        icon: History,
+    },
+    {
         slug: "prompts",
         icon: FileText,
     },
     {
-        slug: "experts",
+        slug: "tasks",
         icon: Workflow,
     },
     {

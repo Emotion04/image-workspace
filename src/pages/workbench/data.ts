@@ -1,8 +1,8 @@
 import { nanoid } from "nanoid";
 import type { ReferenceImage } from "@/types/image";
 
-export { EXPERT_PRESETS, type ExpertPreset } from "@/domain/workflows/expert-presets";
-import type { ExpertPreset } from "@/domain/workflows/expert-presets";
+export { COMMON_WORKFLOWS, type WorkflowDefinition } from "@/domain/workflows/expert-presets";
+import type { WorkflowDefinition } from "@/domain/workflows/expert-presets";
 
 export type WorkbenchInput = {
     id: string;
@@ -47,7 +47,7 @@ export function saveBatchTasks(tasks: BatchTask[]) {
     if (typeof window !== "undefined") window.localStorage.setItem(BATCH_STORAGE_KEY, JSON.stringify(tasks.slice(0, 100)));
 }
 
-export function createBatchTask(preset: ExpertPreset, sourceName: string, index: number, references: ReferenceImage[] = []): BatchTask {
+export function createBatchTask(preset: WorkflowDefinition, sourceName: string, index: number, references: ReferenceImage[] = []): BatchTask {
     return {
         id: nanoid(),
         title: `${sourceName || "未命名素材"} · ${preset.name}${index ? ` ${index + 1}` : ""}`,

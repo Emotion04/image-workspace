@@ -16,6 +16,8 @@ The model selector can query DashScope `GET /api/v1/models` twice with `capabili
 
 In the packaged Electron app, the DashScope transport sends the request body through `preload.cjs` to `main.cjs`; the main process reads the encrypted channel credential and performs the network request. The renderer-side Axios path is retained only for browser/Vite development and environments without the native bridge. Legacy OpenAI/Gemini transports still use their existing path until the same IPC migration is applied to them.
 
+The native request path is asynchronous (`ipcRenderer.invoke` / `ipcMain.handle` plus `fetch` and `AbortController`). Waiting for the provider does not block Electron's event loop. Keep CPU-heavy image encoding, decoding, composition, and preview work in the renderer or a Worker; do not move those operations into the main process merely to isolate credentials. Large data URLs are copied across the IPC structured-clone seam, so the current implementation intentionally keeps the reference-image count and size bounded by the existing image workflow.
+
 Image generation and editing use the native DashScope endpoint:
 
 `/api/v1/services/aigc/multimodal-generation/generation`
@@ -26,7 +28,7 @@ Vision analysis uses the same native transport and turns uploaded local images i
 
 The transport keeps a single capability registry in `src/services/api/dashscope-capabilities.ts`. It owns known model operations, reference/output limits, supported request modes, and conservative default parameters. An unknown model is intentionally permissive: the provider can receive model-specific options through `providerParameters` instead of the app rejecting a newly released model before it reaches the API.
 
-The shared `ModelAdapter`/expert workflow contract carries `requestMode` and `providerParameters`. This means a later model-specific control (for example `enable_sequential`, `thinking_mode`, `bbox_list`, or a newly documented parameter) can be added at the workflow/settings layer without teaching every page how DashScope works. Reserved controls such as output count and size remain owned by the transport so a free-form option cannot bypass the app's safety limits.
+The shared `ModelAdapter`/workflow contract carries `requestMode` and `providerParameters`. This means a later model-specific control (for example `enable_sequential`, `thinking_mode`, `bbox_list`, or a newly documented parameter) can be added at the workflow/settings layer without teaching every page how DashScope works. Reserved controls such as output count and size remain owned by the transport so a free-form option cannot bypass the app's safety limits.
 
 Image requests default to the synchronous endpoint. Callers that need a long-running task can select `mode: "async"`; the transport switches to the asynchronous image endpoint, sends `X-DashScope-Async: enable`, polls `/api/v1/tasks/{task_id}`, best-effort cancels a pending provider task when the user aborts, supports cancellation/timeouts, and normalizes `SUCCEEDED`, `FAILED`, `CANCELED`, and `UNKNOWN` states. DashScope URLs are copied into local storage immediately after a successful workflow because they expire.
 
@@ -36,7 +38,7 @@ Existing OpenAI and Gemini adapters remain unchanged. They continue to use their
 
 ## Secret handling
 
-Never commit an API key, put it in a request fixture, or paste it into a GitHub Actions variable that is not required. Desktop builds persist channel keys through Electron `safeStorage`; the renderer persistence layer stores only redacted channel records.
+This is a personal-use local desktop application, so credential handling stays proportional to that scope. Never hardcode or commit a real API key, place it in fixtures, logs, screenshots, build artifacts, or GitHub Actions configuration, and never print it in diagnostics. Desktop builds persist channel keys through Electron `safeStorage`; the renderer persistence layer stores only redacted channel records. The existing vault is preferred where implemented, but an enterprise threat model or a complete IPC migration is not a prerequisite for ordinary feature work. DashScope keys are native-only: renderer code can learn that the channel is configured, but cannot read its value. The current direct OpenAI/Gemini/plugin paths are compatibility transports and will migrate to typed main-process adapters incrementally.
 
 For local development, write a key without putting it in the repository or Vite bundle:
 
@@ -60,11 +62,15 @@ npm run models:test-dashscope:ipc-contract
 
 `models:test-dashscope:catalog` checks the official model catalog without generating an image. `models:test-dashscope:ipc` checks the packaged-shell transport with a vision request. `models:test-dashscope:ipc-contract` is local-only and checks the IPC path/method allowlist. The default smoke test also makes one billable `wan2.7-image` request.
 
+`npm run test:contracts` is local-only and has no provider cost. It verifies the CredentialVault contract and DashScope request allowlist with a fake encrypted store; it does not call a model. The release workflow runs these contract tests together with typecheck, desktop builds, and package structure checks without provider credentials or billable calls.
+
 ## Protocol decision
 
 DashScope is the provider platform; HTTP and the DashScope SDK are two clients for the same provider. The desktop app standard is native DashScope HTTP behind the `ModelAdapter` seam. This keeps model names and new request parameters available without waiting for a client release, avoids shipping a Python runtime, and preserves compatibility with other providers. The [official Python SDK](https://github.com/dashscope/dashscope-sdk-python) and [official Node SDK](https://github.com/dashscope/dashscope-sdk-nodejs#readme) may be used inside a future main-process worker when they provide meaningful task or streaming helpers, but they are never required for a model to be supported. Any SDK usage must keep an HTTP fallback for new models and provider-specific parameters.
 
 The transport owns endpoint selection, request shaping, model limits, timeout/cancellation, retry classification, polling when an asynchronous endpoint is selected, URL expiry handling, and response normalization. Pages and batch workflows do not call DashScope or an SDK directly.
+
+The next provider migration will introduce a named-operation Model Gateway Interface (`image.generate`, `image.edit`, `vision.analyze`, `models.list`) in the main process. It must not become a generic authenticated HTTP tunnel: the main process must bind `channelId` to the provider format, base URL, credential, and permitted operation.
 
 `DashScopeError` preserves the provider status, error code, request ID, and retryability. The shared workflow executor uses that classification so authentication, validation, and unsupported-operation errors are not retried, while rate limits, transient service failures, network errors, and task timeouts can be retried.
 

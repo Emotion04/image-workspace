@@ -3,7 +3,7 @@ import { ListPlus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { defaultBaseUrlForApiFormat, guessCapability, normalizeChannelModels, type ApiCallFormat, type ChannelModel, type ModelCapability, type ModelChannel } from "@/stores/use-config-store";
+import { defaultBaseUrlForApiFormat, guessCapability, normalizeChannelModels, type ApiCallFormat, type ChannelModel, type ModelCapability, type ModelChannel, type OpenAiWireApi } from "@/stores/use-config-store";
 import { ModelScriptEditor } from "./model-script-editor";
 import { ModelSelectModal } from "./model-select-modal";
 
@@ -19,6 +19,10 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
         { label: "Gemini", value: "gemini" },
         { label: "DashScope / 通义", value: "dashscope" },
     ];
+    const openAiWireApiOptions: Array<{ label: string; value: OpenAiWireApi }> = [
+        { label: "Images API", value: "images" },
+        { label: "Responses image_generation", value: "responses" },
+    ];
     const capabilityOptions: Array<{ label: string; value: ModelCapability }> = ["image", "video", "text", "audio"].map((value) => ({ label: t(`config.channelEditor.capabilities.${value}`), value: value as ModelCapability }));
 
     useEffect(() => {
@@ -32,7 +36,7 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
 
     const changeApiFormat = (apiFormat: ApiCallFormat) => {
         const baseUrl = !draft.baseUrl.trim() || draft.baseUrl.trim() === defaultBaseUrlForApiFormat(draft.apiFormat) ? defaultBaseUrlForApiFormat(apiFormat) : draft.baseUrl;
-        patch({ apiFormat, baseUrl });
+        patch({ apiFormat, baseUrl, wireApi: apiFormat === "openai" ? draft.wireApi || "images" : undefined });
     };
 
     const applySelection = (names: string[], discoveredModels: ChannelModel[] = []) => {
@@ -75,13 +79,21 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
                     <span className="mb-1 block text-sm font-medium">{t("config.channelEditor.protocol")}</span>
                     <Select className="w-full" value={draft.apiFormat} options={apiFormatOptions} onChange={changeApiFormat} />
                 </label>
+                {draft.apiFormat === "openai" ? (
+                    <label className="block md:col-span-2">
+                        <span className="mb-1 block text-sm font-medium">{t("config.channelEditor.imageProtocol")}</span>
+                        <Select className="w-full" value={draft.wireApi || "images"} options={openAiWireApiOptions} onChange={(wireApi) => patch({ wireApi })} />
+                        <span className="mt-1 block text-xs text-stone-500">{t("config.channelEditor.imageProtocolDescription")}</span>
+                    </label>
+                ) : null}
                 <label className="block md:col-span-2">
                     <span className="mb-1 block text-sm font-medium">{t("config.channelEditor.baseUrl")}</span>
                     <Input value={draft.baseUrl} onChange={(event) => patch({ baseUrl: event.target.value })} placeholder="https://api.example.com" />
                 </label>
                 <label className="block md:col-span-2">
                     <span className="mb-1 block text-sm font-medium">API Key</span>
-                    <Input.Password value={draft.apiKey} onChange={(event) => patch({ apiKey: event.target.value })} placeholder="sk-..." />
+                    <Input.Password value={draft.apiKey} onChange={(event) => patch({ apiKey: event.target.value })} placeholder={draft.credentialConfigured ? "已安全保存；留空不变" : "sk-..."} />
+                    {draft.credentialConfigured && draft.apiFormat === "dashscope" ? <span className="mt-1 block text-xs text-stone-500">DashScope 密钥仅保存在桌面端加密存储中。</span> : null}
                 </label>
             </div>
 
