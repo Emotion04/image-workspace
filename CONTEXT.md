@@ -1,0 +1,123 @@
+# Denim Studio Project Context
+
+本文件记录项目中不应反复询问用户的长期事实、术语和架构决策。它是产品与工程上下文，不是用户手册；具体工程约束以 `AGENTS.md` 为准。
+
+## Product
+
+- 产品名：Denim Studio，面向牛仔裤电商的 AI 生图工作站。
+- 主要用户：美工、运营。
+- 主要平台：淘宝、天猫、抖音、小红书。
+- 使用方式：既支持单张图片单次处理，也支持多个素材、一个 SKU 或一组 SKU 的批量处理；不要把流程写死为“一次一个 SKU”。
+- 首要能力：白底图、平铺图、正反面图、细节图、模特上身图、皮牌/吊牌设计、详情页素材，以及抠图、修图、改尺寸、超分、水印/Logo 擦除等电商图像处理。
+- `任务` 是统一的用户界面术语。`智能体` 不作为这些固定功能的名称；旧的 `ExpertPreset` 只作为历史数据兼容别名，不再新增用户概念。
+
+## Foundation
+
+- 无限画布基础来自开源项目：[infinite-canvas](https://github.com/basketikun/infinite-canvas)。它已经提供无限画布、节点移动、缩放和基础交互；不要重新实现这些基础能力。
+- 画布是可选工作区。简单的单图处理可以直接从工作台开始，不要求先创建项目或 SKU。
+- 工作台当前按三类任务组织：`常用功能`、`阿里`、`自由生图`。供应商是实现细节，不额外创建一套页面级分类。
+
+## User Decisions
+
+- 提示词库和任务是两种不同的东西：提示词是可复用的文字指令；任务是带输入策略、阶段、输出默认值和校验规则的可执行配方。
+- 提示词收藏独立保存，不混入“我的资产”的文本记录。资产中的文本必须明确角色 `prompt` 或 `note`。
+- 生成结果先进入独立的“历史记录”，只有用户明确点击“保存到我的资产”后才进入资产。历史支持预览、下载、再次使用、删除和清空；清理历史不得删除资产引用的媒体。
+- 资产支持上传图片、生成图片、派生图片和导入内容，并支持分类、来源和血缘信息。
+- 常用功能支持用户置顶/取消置顶。真正的多步骤组合工作流编辑器暂不作为当前 MVP 的前置条件。
+- 演示模式与真实模型调用隔离；演示模式不得消耗 Key，也不得写入真实资产。
+- 设置中配置模型渠道和 Key。个人内部使用，安全策略保持务实：真实 Key 不得硬编码、提交到仓库、放进 GitHub/Vercel、日志、fixture、截图或构建产物；不为此引入企业级威胁建模阻塞普通功能开发。
+
+## Providers and API
+
+实现细节和本地测试命令集中记录在 [`docs/API-INTEGRATION.md`](docs/API-INTEGRATION.md)；本节只记录长期决策、供应商边界和用户提供的资料入口。
+
+### DashScope / 通义
+
+用户指定的主要平台和资料：
+
+- [开发者指南](https://platform.qianwenai.com/docs/developer-guides)
+- [通义模型列表](https://www.qianwenai.com/models?output=image)
+- [图像模型选择](https://platform.qianwenai.com/docs/developer-guides/getting-started/image-models)
+- [首次 API 调用](https://platform.qianwenai.com/docs/developer-guides/getting-started/first-api-call)
+- [视觉理解](https://platform.qianwenai.com/docs/developer-guides/multimodal/vision)
+- [文生图](https://platform.qianwenai.com/docs/developer-guides/image-generation/text-to-image)
+- [图像编辑](https://platform.qianwenai.com/docs/developer-guides/image-generation/image-editing)
+- [Wan 图像编辑](https://platform.qianwenai.com/docs/developer-guides/image-generation/wan-image-editing)
+- [模型目录 API](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/list-models)
+- [Qwen 图像编辑 API](https://platform.qianwenai.com/docs/api-reference/image-generation/qwen-image-editing)
+- [Wan 图像生成/编辑 API](https://platform.qianwenai.com/docs/api-reference/image-generation/wan27-image-gen-edit/create-task)
+
+当前决策：
+
+- DashScope 是供应商平台；桌面端采用原生 DashScope HTTP transport，不强制依赖 Python/Node SDK。SDK 可以作为未来 Adapter，但必须保留 HTTP fallback，以便新模型和新参数无需等待 SDK 更新。
+- DashScope 的模型能力集中在 `src/services/api/dashscope-capabilities.ts`；未知模型允许透传 `providerParameters`，不要在页面或批量循环里增加模型名条件。
+- DashScope 图像和视觉请求在 Electron 中经 `preload.cjs`/`main.cjs` IPC 执行；主进程持有凭据，renderer 只知道是否已配置。异步任务轮询、取消、超时、错误分类和结果规范化属于 transport。
+- 预置模型包括 `qwen-image-3.0-pro`、`qwen-image-3.0`、`wan2.7-image-pro`、`wan2.7-image`，视觉理解包括 `qwen3-vl-flash`、`qwen3-vl-plus`、`qwen-vl-max`、`qwen-vl-plus`。实际可用性以渠道模型目录和供应商响应为准。
+
+### OpenAI-compatible image2 relay
+
+- `Images API`（`/images/generations`、`/images/edits`）和 `Responses image_generation`（`/responses`）都是图像调用协议选项，不是两个用户功能。
+- 工作台模型渠道可以选择 `Images API` 或 `Responses image_generation`；配置字段为 `wireApi`。
+- 用户提供的 image2 中转信息：base URL `https://yundu.lol`，模型名 `gpt-5.6-sol`，Responses 协议使用 `image_generation` tool；真实 Key 只写入本机设置，不写入本文件。
+- `/images/generations` 用于文生图；`/images/edits` 用于带参考图的编辑/图生图。具体能力由中转站兼容程度决定，失败时显示供应商错误，不在页面复制协议分支。
+
+### Alibaba VIAPI
+
+用户提供并允许探索的资料：
+
+- [视觉智能开放平台](https://vision.aliyun.com)
+- [VIAPI 官方帮助入口](https://help.aliyun.com/zh/viapi)
+- [人体分割 API](https://help.aliyun.com/zh/viapi/developer-reference/api-q897dp)
+- [SDK 总览](https://help.aliyun.com/zh/viapi/developer-reference/the-sdk-overview)
+- [Web 前端直调](https://help.aliyun.com/zh/viapi/developer-reference/web-front-end-direct-call)
+- 本地调研：[能力清单](docs/调研_视觉智能开放平台_能力清单.md)、[Electron 接入指南](docs/调研_阿里云视觉智能平台_Electron接入指南.md)
+
+当前已接入或规划的电商相关能力：
+
+- 已接入 Adapter：服饰分割、商品分割、人体分割、智能裁剪、超分辨率、水印/Logo 擦除。
+- 推荐接入形态：Electron 主进程 Node SDK + IPC；浏览器预览只展示降级状态，不放长期 AccessKey。
+- 当前未接入阿里云 OSS。单图同步处理优先使用 SDK 流式/本地输入；视频、异步长任务和长期结果保存再评估 OSS。
+- VIAPI 是能力型平台，不能当成通用生图模型；它在用户界面作为“阿里”任务分类，模型配置应注明服务于对应内置能力。
+
+## Architecture
+
+- Renderer 负责 React UI、画布交互、提示词组合、任务语义、预览和浏览器本地存储。
+- Electron main/preload 负责原生窗口能力、文件选择、凭据、IPC 和需要授权的 provider transport。
+- `src/domain/tasks/task-registry.ts` 是唯一用户任务分类；`src/domain/workflows/expert-workflow-executor.ts` 是共享工作流执行器；工作台和批量任务都必须调用它。
+- `src/domain/generation/model-adapter.ts` 是 provider Adapter Interface。页面不直接调用供应商 API。
+- `src/services/generation-history.ts` 是历史边界；`src/services/generation/result-persistence.ts` 只在显式保存时写入资产。
+- `src/services/api/prompts.ts` 是唯一提示词目录；提示词列表、选择弹窗和收藏 store 应复用共享 Module。
+- Provider transport 保持在 `src/services/api/`；未来主进程迁移的目标是具名 Model Gateway 操作：`image.generate`、`image.edit`、`vision.analyze`、`models.list`，不能做任意 URL/Header 的通用 IPC 隧道。
+
+## Runtime and deployment
+
+当前先保持单仓库、单 renderer source：
+
+- Vercel：浏览器网页预览，只执行 Vite build，不运行 Electron main，不接入模型 Key，不提供 VIAPI。
+- Electron：Windows/macOS 桌面应用，加载同一 renderer build，并运行 `electron/main.cjs`/`preload.cjs`。
+- Server：目前未实现。真正需要服务器时再渐进引入 npm workspaces：`apps/web`、`apps/desktop`、`apps/server`，以及 `packages/domain`、`packages/contracts`、`packages/providers`、`packages/storage`。不要提前复制业务代码或把服务器依赖放进共享 domain。
+- 当前根 `package.json` 同时包含 Web、Electron 和 VIAPI 依赖，Vercel 安装会偏重，但 electron-builder 的 `files` 白名单只把 `dist/**/*` 和 `electron/**/*` 放入安装包；Vercel 配置、文档和 GitHub 文件不会进入安装包。
+- 未来 workspace 拆分的触发条件：服务器开始真实开发，或 Vercel 安装时间/依赖维护成本明显影响开发。不要为假设需求做一次性大迁移。
+
+## Build and release
+
+- `.github/workflows/quality.yml`：Pull Request 或手动触发，运行 typecheck、无费用 contract tests 和网页 build。
+- `.github/workflows/build-desktop.yml`：推送 `main`/`master`、手动触发或推送 `v*` 标签时运行 Windows x64、macOS Intel、macOS arm64 矩阵；普通分支构建只上传测试 artifact，只有 `v*` 标签创建正式 GitHub Release。
+- 日常完整修改完成后直接 push，桌面包交给 GitHub Actions 编译；本地 Electron 打包是可选的调试手段，不是日常门槛。
+- 正式发布：更新版本号和变更记录，push 完整修改，然后 `git tag v0.2.0`、`git push origin v0.2.0`。
+- 不把真实模型调用放进 CI。`npm run test:contracts` 使用本地 fake/fixture，无 provider 费用；真实 DashScope/image2 smoke test 是手动检查，可能消耗额度。
+
+## Current next step
+
+先让 GitHub Actions 完成一次当前版本的三平台基线构建，确认主要功能可用；基线通过后，做渐进式运行时/依赖边界重构，不进行一次性大爆炸迁移。重构期间保持 UI 行为不变，每个结构变化由 GitHub 验证后再继续三端并行开发。
+
+## Canonical terminology
+
+| Concept | Canonical term | Notes |
+| --- | --- | --- |
+| User-facing reusable operation | 任务 | Includes common, Alibaba, and free-generation families |
+| Reusable text instruction | 提示词 / prompt | Favorites are separate from assets |
+| Generated output before explicit save | 历史记录 | Local-first and cleanup-safe |
+| Durable saved media/content | 我的资产 | Explicit save/import/upload |
+| Provider implementation | Adapter | Hidden behind `ModelAdapter`/Gateway Interface |
+| Desktop native execution | Electron main process + IPC | Renderer remains browser-compatible |

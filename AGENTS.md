@@ -1,5 +1,7 @@
 # Denim Studio Engineering Rules
 
+`CONTEXT.md` is the durable project context. Read it before changing product terminology, deployment topology, provider integration, or runtime seams; update it when a load-bearing decision changes.
+
 ## Domain Modules
 
 - `src/services/api/prompts.ts` is the single prompt-catalog Module. It owns built-in prompts, remote prompt sources, filtering, pagination, stable prompt keys, caching, and refresh events.
@@ -43,7 +45,7 @@
 - Use `path.join` and Electron `app.getPath()` for all local paths; never concatenate Windows drive letters or backslashes in shared code.
 - The Electron production build uses relative Vite assets (`--base ./`) and selects Hash routing for `file://` so Windows and macOS deep links behave the same.
 - Renderer dependencies are compiled into `dist`; native runtime dependencies are copied by the explicit electron-builder `extraResources` allowlist. Revisit that allowlist whenever a new main-process dependency is added, update its packaged-module loader, and verify the packaged app can resolve it on Windows and macOS.
-- Every desktop change must pass `npm run typecheck`, `npm run build -- --base ./`, and the Windows/macOS GitHub Actions matrix before release. Signing and notarization are optional build credentials, not runtime requirements.
+- Every desktop change must pass typecheck, web build, contract tests, and the Windows/macOS GitHub Actions matrix before release. Local checks are optional convenience checks; do not require a local Electron package when the same validation is delegated to CI. Signing and notarization are optional build credentials, not runtime requirements.
 - Contract tests must not invoke billable model endpoints. Use fake adapters, local fixtures, or pure Module tests; retain live provider smoke tests as explicit manual release checks.
 
 ## Personal-Use Security and Release Policy
@@ -51,4 +53,4 @@
 - Denim Studio is a personal internal desktop application, not a multi-tenant enterprise service. Keep credential handling pragmatic and proportional; do not turn ordinary feature work into an enterprise threat-modeling project or make a full security migration a release blocker.
 - User-entered provider keys may be retained in the local desktop settings. The existing native `safeStorage` vault is preferred where it is already implemented, but it is an implementation aid rather than a reason to delay product work.
 - The non-negotiable boundary is that real keys must never be hardcoded, committed, placed in fixtures, logs, screenshots, build artifacts, or GitHub Actions configuration. Diagnostics and tests use placeholders or local credentials only, and must never print a real key.
-- Normal commits and branch pushes do not build desktop installers. `.github/workflows/quality.yml` still runs the cheap typecheck, contract tests, and web build; `.github/workflows/build-desktop.yml` packages the matrix only for `workflow_dispatch` or a pushed `v*` release tag. Use a version tag for a major/release update and reserve local packaging for release validation or debugging.
+- Pushes to `main`/`master` and manual runs let GitHub Actions compile and validate the Windows/macOS installers; local Electron packaging is not required for ordinary development. `.github/workflows/quality.yml` keeps pull-request checks lightweight, while `.github/workflows/build-desktop.yml` uploads test artifacts for branch pushes and creates a formal GitHub Release only for a pushed `v*` tag.
