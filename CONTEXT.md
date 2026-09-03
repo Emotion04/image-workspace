@@ -87,13 +87,13 @@
 - `src/domain/generation/model-adapter.ts` 是 provider Adapter Interface。页面不直接调用供应商 API。
 - `src/services/generation-history.ts` 是历史边界；`src/services/generation/result-persistence.ts` 只在显式保存时写入资产。
 - `src/services/api/prompts.ts` 是唯一提示词目录；提示词列表、选择弹窗和收藏 store 应复用共享 Module。
-- Provider transport 保持在 `src/services/api/`；未来主进程迁移的目标是具名 Model Gateway 操作：`image.generate`、`image.edit`、`vision.analyze`、`models.list`，不能做任意 URL/Header 的通用 IPC 隧道。
+- Provider transport 保持在 `src/services/api/`；桌面端已经通过具名 Model Gateway 操作承载 OpenAI-compatible 的 `image.generate`、`image.edit`、`responses.image`、`models.list`，DashScope/VIAPI 继续使用各自的 typed transport。后续补齐 `vision.analyze` 和流式文本迁移，不能做任意 URL/Header 的通用 IPC 隧道。
 
 ## Runtime and deployment
 
 当前先保持单仓库、单 renderer source：
 
-- Vercel：浏览器网页预览，只执行 Vite build，不运行 Electron main，不接入模型 Key，不提供 VIAPI。
+- Vercel：浏览器网页预览，只执行 Vite build，不运行 Electron main，不接入模型 Key，不提供 VIAPI；真实模型调用需要部署服务器代理。
 - Electron：Windows/macOS 桌面应用，加载同一 renderer build，并运行 `electron/main.cjs`/`preload.cjs`。
 - Server：目前未实现。真正需要服务器时再渐进引入 npm workspaces：`apps/web`、`apps/desktop`、`apps/server`，以及 `packages/domain`、`packages/contracts`、`packages/providers`、`packages/storage`。不要提前复制业务代码或把服务器依赖放进共享 domain。
 - 当前根 `package.json` 同时包含 Web、Electron 和 VIAPI 依赖，Vercel 安装会偏重，但 electron-builder 的 `files` 白名单只把 `dist/**/*` 和 `electron/**/*` 放入安装包；Vercel 配置、文档和 GitHub 文件不会进入安装包。

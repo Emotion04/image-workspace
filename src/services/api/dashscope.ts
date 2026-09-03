@@ -27,6 +27,8 @@ export type DashScopeConfig = {
     quality: string;
     size: string;
     background: string;
+    /** Setup-only: lets model discovery use an uncommitted draft credential. */
+    allowStagedCredential?: boolean;
 };
 
 export type DashScopeRequestOptions = {
@@ -150,12 +152,12 @@ export async function requestDashScopeVision(
     return text;
 }
 
-export async function fetchDashScopeImageModels(config: Pick<DashScopeConfig, "baseUrl" | "apiKey" | "channelId">) {
+export async function fetchDashScopeImageModels(config: Pick<DashScopeConfig, "baseUrl" | "apiKey" | "channelId" | "allowStagedCredential">) {
     const descriptors = await fetchDashScopeModelDescriptors(config, "IG");
     return descriptors.map((descriptor) => descriptor.model).filter(Boolean);
 }
 
-export async function fetchDashScopeModels(config: Pick<DashScopeConfig, "baseUrl" | "apiKey" | "channelId">) {
+export async function fetchDashScopeModels(config: Pick<DashScopeConfig, "baseUrl" | "apiKey" | "channelId" | "allowStagedCredential">) {
     const results = await Promise.allSettled([fetchDashScopeModelDescriptors(config, "IG"), fetchDashScopeModelDescriptors(config, "VU")]);
     const descriptors = results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
     if (!descriptors.length) {
@@ -165,7 +167,7 @@ export async function fetchDashScopeModels(config: Pick<DashScopeConfig, "baseUr
     return Array.from(new Set(descriptors.map((descriptor) => descriptor.model).filter(Boolean))).sort((a, b) => a.localeCompare(b));
 }
 
-export async function fetchDashScopeModelDescriptors(config: Pick<DashScopeConfig, "baseUrl" | "apiKey" | "channelId">, capability?: "IG" | "VU") {
+export async function fetchDashScopeModelDescriptors(config: Pick<DashScopeConfig, "baseUrl" | "apiKey" | "channelId" | "allowStagedCredential">, capability?: "IG" | "VU") {
     if (!config.apiKey.trim() && !canUseNativeDashScope(config)) throw new DashScopeError("请先配置 DashScope API Key", { code: "AUTH_REQUIRED", retryable: false });
     const pageSize = 100;
     const maxPages = 10;
@@ -270,7 +272,7 @@ async function cancelDashScopeImageTask(config: DashScopeConfig, taskId: string)
     }
 }
 
-type NativeDashScopeRequest = { channelId: string; baseUrl: string; path: string; asyncRequest?: boolean };
+type NativeDashScopeRequest = { channelId: string; baseUrl: string; path: string; asyncRequest?: boolean; allowStagedCredential?: boolean };
 
 async function postJson<T>(url: string, body: unknown, headers: Record<string, string>, signal?: AbortSignal, native?: NativeDashScopeRequest) {
     try {
@@ -311,7 +313,7 @@ async function requestNative<T>(native: NativeDashScopeRequest | undefined, meth
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
-        const response = await window.denimNative.dashscopeRequest({ requestId, channelId: native.channelId, baseUrl: native.baseUrl, path: native.path, method, body, asyncRequest: native.asyncRequest, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS });
+        const response = await window.denimNative.dashscopeRequest({ requestId, channelId: native.channelId, baseUrl: native.baseUrl, path: native.path, method, body, asyncRequest: native.asyncRequest, allowStagedCredential: native.allowStagedCredential, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS });
         return { status: response.status, data: response.data as T };
     } finally {
         signal?.removeEventListener("abort", onAbort);
@@ -448,10 +450,10 @@ function dashScopeUrl(baseUrl: string, path: string) {
     return `${apiBase}${path}`;
 }
 
-function nativeRequest(config: Pick<DashScopeConfig, "baseUrl" | "channelId">, path: string, asyncRequest = false): NativeDashScopeRequest | undefined {
+function nativeRequest(config: Pick<DashScopeConfig, "baseUrl" | "channelId" | "allowStagedCredential">, path: string, asyncRequest = false): NativeDashScopeRequest | undefined {
     const channelId = config.channelId?.trim();
     if (!channelId || typeof window === "undefined" || !window.denimNative?.dashscopeRequest) return undefined;
-    return { channelId, baseUrl: config.baseUrl, path, asyncRequest };
+    return { channelId, baseUrl: config.baseUrl, path, asyncRequest, allowStagedCredential: config.allowStagedCredential };
 }
 
 function canUseNativeDashScope(config: Pick<DashScopeConfig, "channelId">) {

@@ -1,9 +1,10 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
-const { requestDashScope, cancelDashScope } = require("./dashscope-http.cjs");
-const { getCredentialStatus, loadLegacyRendererCredentials, migrateNativeChannelCredentials, removeNativeChannelCredential, saveLegacyRendererCredentials, saveNativeChannelCredential, saveViapiCredential, removeViapiCredential } = require("./credential-vault.cjs");
+const { requestDashScope, testDashScopeConnection, cancelDashScope } = require("./dashscope-http.cjs");
+const { getCredentialStatus, loadLegacyRendererCredentials, migrateNativeChannelCredentials, removeNativeChannelCredential, saveLegacyRendererCredentials, saveNativeChannelCredential, stageNativeChannelCredential, discardStagedNativeChannelCredential, saveViapiCredential, removeViapiCredential } = require("./credential-vault.cjs");
 const { requestViapi, cancelViapi } = require("./viapi.cjs");
+const { requestOpenAiCompatible, testOpenAiCompatibleConnection, cancelOpenAiCompatible } = require("./openai-compatible.cjs");
 
 const isDev = !app.isPackaged;
 
@@ -43,15 +44,21 @@ ipcMain.handle("shell:open-path", async (_event, target) => shell.openPath(targe
 ipcMain.handle("credentials:status", async () => getCredentialStatus(app, safeStorage));
 ipcMain.handle("credentials:migrate-native", async (_event, payload) => migrateNativeChannelCredentials(app, safeStorage, payload));
 ipcMain.handle("credentials:save-native", async (_event, payload) => saveNativeChannelCredential(app, safeStorage, payload));
+ipcMain.handle("credentials:stage-native", async (_event, payload) => stageNativeChannelCredential(app, safeStorage, payload));
+ipcMain.handle("credentials:discard-staged-native", async (_event, payload) => discardStagedNativeChannelCredential(app, safeStorage, payload));
 ipcMain.handle("credentials:remove-native", async (_event, payload) => removeNativeChannelCredential(app, safeStorage, payload));
 ipcMain.handle("credentials:load-legacy-renderer", async () => loadLegacyRendererCredentials(app, safeStorage));
 ipcMain.handle("credentials:save-legacy-renderer", async (_event, payload) => saveLegacyRendererCredentials(app, safeStorage, payload));
 ipcMain.handle("credentials:save-viapi", async (_event, payload) => saveViapiCredential(app, safeStorage, payload));
 ipcMain.handle("credentials:remove-viapi", async () => removeViapiCredential(app, safeStorage));
 ipcMain.handle("ai:dashscope-request", async (_event, payload) => requestDashScope(app, safeStorage, payload));
+ipcMain.handle("ai:dashscope-test-connection", async (_event, payload) => testDashScopeConnection(app, safeStorage, payload));
 ipcMain.handle("ai:dashscope-cancel", async (_event, requestId) => cancelDashScope(requestId));
 ipcMain.handle("ai:viapi-request", async (_event, payload) => requestViapi(app, safeStorage, payload));
 ipcMain.handle("ai:viapi-cancel", async (_event, requestId) => cancelViapi(requestId));
+ipcMain.handle("ai:openai-request", async (_event, payload) => requestOpenAiCompatible(app, safeStorage, payload));
+ipcMain.handle("ai:openai-test-connection", async (_event, payload) => testOpenAiCompatibleConnection(app, safeStorage, payload));
+ipcMain.handle("ai:openai-cancel", async (_event, requestId) => cancelOpenAiCompatible(requestId));
 
 app.whenReady().then(() => {
     createWindow();

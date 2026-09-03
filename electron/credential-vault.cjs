@@ -5,6 +5,7 @@ const { SECRET_KEY, readEncrypted, writeEncrypted } = require("./secure-secrets.
 const LEGACY_NATIVE_CHANNEL_IDS = new Set(["dashscope"]);
 const cachedVaults = new WeakMap();
 const vaultLoads = new WeakMap();
+const stagedChannelKeys = new WeakMap();
 
 /**
  * Keeps desktop credentials in Electron safeStorage. Renderer code can ask
@@ -18,6 +19,27 @@ async function saveNativeChannelCredential(app, safeStorage, input) {
     vault.channelKeys[channelId] = apiKey;
     vault.nativeChannelIds[channelId] = true;
     await writeVault(app, safeStorage, vault);
+    stagedChannelKeys.get(app)?.delete(channelId);
+    return true;
+}
+
+/** Keep a draft channel key in memory while setup tests and discovers models. */
+async function stageNativeChannelCredential(app, _safeStorage, input) {
+    const channelId = validateChannelId(input?.channelId);
+    const apiKey = String(input?.apiKey || "").trim();
+    let staged = stagedChannelKeys.get(app);
+    if (!staged) {
+        staged = new Map();
+        stagedChannelKeys.set(app, staged);
+    }
+    if (apiKey) staged.set(channelId, apiKey);
+    else staged.delete(channelId);
+    return true;
+}
+
+function discardStagedNativeChannelCredential(app, _safeStorage, input) {
+    const channelId = validateChannelId(input?.channelId);
+    stagedChannelKeys.get(app)?.delete(channelId);
     return true;
 }
 
@@ -71,9 +93,24 @@ async function migrateNativeChannelCredentials(app, safeStorage, input) {
     return getCredentialStatus(app, safeStorage);
 }
 
-async function readNativeChannelCredential(app, safeStorage, channelId) {
+async function readNativeChannelCredential(app, safeStorage, channelId, options = {}) {
+    const id = validateChannelId(channelId);
+    if (options.includeStaged) {
+        const staged = stagedChannelKeys.get(app)?.get(id);
+        if (staged) return staged;
+    }
     const vault = await readVault(app, safeStorage);
-    return String(vault.channelKeys[validateChannelId(channelId)] || "").trim();
+    return String(vault.channelKeys[id] || "").trim();
+}
+
+async function readChannelCredential(app, safeStorage, channelId, options = {}) {
+    const vault = await readVault(app, safeStorage);
+    const id = validateChannelId(channelId);
+    if (options.includeStaged) {
+        const staged = stagedChannelKeys.get(app)?.get(id);
+        if (staged) return staged;
+    }
+    return String(vault.channelKeys[id] || (id === "default" ? vault.apiKey : "") || "").trim();
 }
 
 /**
@@ -178,8 +215,11 @@ module.exports = {
     loadLegacyRendererCredentials,
     migrateNativeChannelCredentials,
     readNativeChannelCredential,
+    readChannelCredential,
     readViapiCredential,
     removeNativeChannelCredential,
+    stageNativeChannelCredential,
+    discardStagedNativeChannelCredential,
     saveLegacyRendererCredentials,
     saveNativeChannelCredential,
     saveViapiCredential,

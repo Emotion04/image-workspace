@@ -1,19 +1,23 @@
-import { Button, Drawer, Input, Segmented, Select, Space } from "antd";
-import { ListPlus, Trash2 } from "lucide-react";
+import { App, Button, Drawer, Input, Segmented, Select, Space } from "antd";
+import { ListPlus, Trash2, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { defaultBaseUrlForApiFormat, guessCapability, normalizeChannelModels, type ApiCallFormat, type ChannelModel, type ModelCapability, type ModelChannel, type OpenAiWireApi } from "@/stores/use-config-store";
 import { ModelScriptEditor } from "./model-script-editor";
 import { ModelSelectModal } from "./model-select-modal";
+import { testChannelConnection } from "@/services/api/image";
 
 type ScriptTarget = { name: string; capability: ModelCapability; value: string };
 
 export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: boolean; channel: ModelChannel | null; onSave: (channel: ModelChannel) => void; onClose: () => void }) {
+    const { message } = App.useApp();
     const { t } = useTranslation();
     const [draft, setDraft] = useState<ModelChannel | null>(channel);
     const [selectOpen, setSelectOpen] = useState(false);
     const [scriptTarget, setScriptTarget] = useState<ScriptTarget | null>(null);
+    const [testing, setTesting] = useState(false);
+    const [testedSignature, setTestedSignature] = useState("");
     const apiFormatOptions: Array<{ label: string; value: ApiCallFormat }> = [
         { label: "OpenAI", value: "openai" },
         { label: "Gemini", value: "gemini" },
@@ -26,12 +30,16 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
     const capabilityOptions: Array<{ label: string; value: ModelCapability }> = ["image", "video", "text", "audio"].map((value) => ({ label: t(`config.channelEditor.capabilities.${value}`), value: value as ModelCapability }));
 
     useEffect(() => {
-        if (open && channel) setDraft(channel);
+        if (open && channel) {
+            setDraft(channel);
+            setTestedSignature("");
+        }
     }, [open, channel]);
 
     if (!draft) return null;
 
     const patch = (value: Partial<ModelChannel>) => setDraft((current) => (current ? { ...current, ...value } : current));
+    const signature = JSON.stringify({ apiFormat: draft.apiFormat, baseUrl: draft.baseUrl.trim(), apiKey: draft.apiKey, wireApi: draft.wireApi, requestHeaders: draft.requestHeaders });
     const setModels = (models: ChannelModel[]) => patch({ models });
 
     const changeApiFormat = (apiFormat: ApiCallFormat) => {
@@ -49,22 +57,49 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
     const setScript = (name: string, script: string) => setModels(draft.models.map((model) => (model.name === name ? { ...model, script: script || undefined } : model)));
     const removeModel = (name: string) => setModels(draft.models.filter((model) => model.name !== name));
 
+    const test = async () => {
+        setTesting(true);
+        try {
+            const models = await testChannelConnection(draft);
+            setTestedSignature(signature);
+            message.success(t("config.channelEditor.connectionSucceeded", { count: models.length }));
+        } catch (error) {
+            setTestedSignature("");
+            message.error(error instanceof Error ? error.message : t("config.channelEditor.connectionFailed"));
+        } finally {
+            setTesting(false);
+        }
+    };
+
+    const close = () => {
+        if (draft.apiFormat === "dashscope" || draft.apiFormat === "openai") void window.denimNative?.discardStagedNativeCredential(draft.id);
+        onClose();
+    };
+
     const save = () => {
+        if (signature !== testedSignature) {
+            message.warning(t("config.channelEditor.testBeforeSave"));
+            return;
+        }
         onSave({ ...draft, name: draft.name.trim() || t("config.channels.unnamed"), models: normalizeChannelModels(draft.models) });
+        if (draft.apiFormat === "dashscope" || draft.apiFormat === "openai") void window.denimNative?.discardStagedNativeCredential(draft.id);
         onClose();
     };
 
     return (
         <Drawer
             open={open}
-            width={640}
+            size={640}
             title={t("config.channelEditor.title")}
-            onClose={onClose}
+            onClose={close}
             styles={{ body: { paddingTop: 16 } }}
             extra={
                 <Space>
-                    <Button onClick={onClose}>{t("common.cancel")}</Button>
-                    <Button type="primary" onClick={save}>
+                    <Button onClick={close}>{t("common.cancel")}</Button>
+                    <Button icon={<Wifi className="size-4" />} loading={testing} onClick={() => void test()}>
+                        {t("config.channelEditor.testConnection")}
+                    </Button>
+                    <Button type="primary" disabled={signature !== testedSignature} onClick={save}>
                         {t("common.save")}
                     </Button>
                 </Space>

@@ -14,7 +14,7 @@ The settings panel contains a preconfigured `DashScope / 通义` channel. Enter 
 
 The model selector can query DashScope `GET /api/v1/models` twice with `capabilities=IG` and `capabilities=VU` (plus `supports=inference`) and accepts the returned image and visual-understanding model IDs. The catalog metadata is registered in the shared capability Module, so a newly released image model can be selected before a code release adds a hand-written profile. Model Studio's model-list response includes input/output modalities and feature metadata; it still does not describe every image-specific limit, so confirmed profiles remain conservative and provider errors remain authoritative.
 
-In the packaged Electron app, the DashScope transport sends the request body through `preload.cjs` to `main.cjs`; the main process reads the encrypted channel credential and performs the network request. The renderer-side Axios path is retained only for browser/Vite development and environments without the native bridge. Legacy OpenAI/Gemini transports still use their existing path until the same IPC migration is applied to them.
+In the packaged Electron app, the DashScope transport sends the request body through `preload.cjs` to `main.cjs`; the main process reads the encrypted channel credential and performs the network request. The renderer-side Axios path is retained only for browser/Vite development and environments without the native bridge. OpenAI-compatible image and model-catalog operations use the same named IPC seam; text/vision streaming remains a compatibility path until a streaming gateway is added.
 
 The native request path is asynchronous (`ipcRenderer.invoke` / `ipcMain.handle` plus `fetch` and `AbortController`). Waiting for the provider does not block Electron's event loop. Keep CPU-heavy image encoding, decoding, composition, and preview work in the renderer or a Worker; do not move those operations into the main process merely to isolate credentials. Large data URLs are copied across the IPC structured-clone seam, so the current implementation intentionally keeps the reference-image count and size bounded by the existing image workflow.
 
@@ -34,11 +34,18 @@ Image requests default to the synchronous endpoint. Callers that need a long-run
 
 ## OpenAI-compatible providers
 
-Existing OpenAI and Gemini adapters remain unchanged. They continue to use their current request formats and can coexist with the DashScope channel. A model value is stored as `channelId::modelId`, so changing a model also selects the correct endpoint and API key.
+The image2 relay is configured as an OpenAI-compatible channel. The workbench can select either wire protocol without creating a second user-facing feature:
+
+- `Images API`: `POST /v1/images/generations` for text-to-image; `POST /v1/images/edits` when references or a mask are present.
+- `Responses image_generation`: `POST /v1/responses` with an `image_generation` tool. The adapter makes one call per requested output and normalizes the returned image data.
+
+In the packaged Electron app, `models.list`, `image.generate`, `image.edit`, and `responses.image` go through the named `ai:openai-request` IPC operation. The main process resolves the channel credential from the vault, validates the operation and endpoint, performs the request with Node `fetch`, and returns only the provider response. This bypasses the CORS failure seen when a Vite page calls a relay such as `https://yundu.lol` directly. The renderer fallback remains for browser-compatible providers and local development, but a Vercel preview must be treated as demo/no-model mode unless a server proxy is deployed.
+
+The channel editor's `Test connection` action calls `GET /v1/models` and only enables `Save` after a successful response. A draft key is staged only in the Electron main-process heap, never included in a model IPC request. It remains available solely for provider model discovery while the editor is open, is discarded on failure or close, and becomes durable only after `Save`. DashScope uses the analogous `/api/v1/models` catalog test.
 
 ## Secret handling
 
-This is a personal-use local desktop application, so credential handling stays proportional to that scope. Never hardcode or commit a real API key, place it in fixtures, logs, screenshots, build artifacts, or GitHub Actions configuration, and never print it in diagnostics. Desktop builds persist channel keys through Electron `safeStorage`; the renderer persistence layer stores only redacted channel records. The existing vault is preferred where implemented, but an enterprise threat model or a complete IPC migration is not a prerequisite for ordinary feature work. DashScope keys are native-only: renderer code can learn that the channel is configured, but cannot read its value. The current direct OpenAI/Gemini/plugin paths are compatibility transports and will migrate to typed main-process adapters incrementally.
+This is a personal-use local desktop application, so credential handling stays proportional to that scope. Never hardcode or commit a real API key, place it in fixtures, logs, screenshots, build artifacts, or GitHub Actions configuration, and never print it in diagnostics. Desktop builds persist channel keys through Electron `safeStorage`; the renderer persistence layer stores only redacted DashScope records, while OpenAI-compatible channels remain in the existing compatibility store until their text/streaming paths migrate. OpenAI-compatible image and model operations still resolve credentials in the Electron main process, so the packaged image path does not expose the key through request IPC. The direct OpenAI/Gemini text and plugin paths remain compatibility transports and will migrate to typed main-process streaming adapters incrementally.
 
 For local development, write a key without putting it in the repository or Vite bundle:
 
@@ -70,7 +77,19 @@ DashScope is the provider platform; HTTP and the DashScope SDK are two clients f
 
 The transport owns endpoint selection, request shaping, model limits, timeout/cancellation, retry classification, polling when an asynchronous endpoint is selected, URL expiry handling, and response normalization. Pages and batch workflows do not call DashScope or an SDK directly.
 
-The next provider migration will introduce a named-operation Model Gateway Interface (`image.generate`, `image.edit`, `vision.analyze`, `models.list`) in the main process. It must not become a generic authenticated HTTP tunnel: the main process must bind `channelId` to the provider format, base URL, credential, and permitted operation.
+The named-operation Model Gateway Interface is now partially live for desktop image work: `image.generate`, `image.edit`, `responses.image`, and `models.list` are implemented for OpenAI-compatible channels, while DashScope and VIAPI have their own typed transports. The next increment is `vision.analyze` and streaming text. This must not become a generic authenticated HTTP tunnel: the main process must bind `channelId` to the provider format, base URL, credential, and permitted operation.
+
+## Runtime placement
+
+The repository intentionally keeps one browser-compatible renderer source and three runtime placements:
+
+| Runtime | Provider calls | Credentials | Purpose |
+| --- | --- | --- | --- |
+| Vercel/browser preview | Demo mode or a future server proxy | Never in the page bundle | UI preview and smoke checks |
+| Electron desktop | Named preload/main IPC operations | Electron `safeStorage` | Real personal-use generation and VIAPI |
+| Server (future) | The same Gateway/Adapter contract in an API process | Server environment/secret store | Multi-user web use and queued jobs |
+
+Electron code is isolated under `electron/` and is not imported by Vite. A future server should be added as an `apps/server` target or a Vercel server function only when real server use starts; it should implement the existing Gateway contract rather than copy page logic. Until then, do not perform a workspace migration merely to remove development-only Electron dependencies from the root install.
 
 `DashScopeError` preserves the provider status, error code, request ID, and retryability. The shared workflow executor uses that classification so authentication, validation, and unsupported-operation errors are not retried, while rate limits, transient service failures, network errors, and task timeouts can be retried.
 

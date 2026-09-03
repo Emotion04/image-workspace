@@ -3,8 +3,26 @@ const { readNativeChannelCredential } = require("./credential-vault.cjs");
 const activeRequests = new Map();
 
 async function requestDashScope(app, safeStorage, input) {
+    return runDashScopeRequest(app, safeStorage, input, Boolean(input?.allowStagedCredential));
+}
+
+async function testDashScopeConnection(app, safeStorage, input) {
+    const value = input && typeof input === "object" ? input : {};
+    return runDashScopeRequest(
+        app,
+        safeStorage,
+        {
+            ...value,
+            method: "GET",
+            path: "/models?capabilities=IG&supports=inference&page_no=1&page_size=1",
+        },
+        true,
+    );
+}
+
+async function runDashScopeRequest(app, safeStorage, input, includeStaged = false) {
     const request = validateRequest(input);
-    const apiKey = await readNativeChannelCredential(app, safeStorage, request.channelId);
+    const apiKey = await readNativeChannelCredential(app, safeStorage, request.channelId, { includeStaged });
     if (!apiKey) throw new Error("DashScope API Key 未配置或无法读取");
 
     const controller = new AbortController();
@@ -98,4 +116,4 @@ function clamp(value, min, max, fallback) {
     return Number.isFinite(number) ? Math.min(max, Math.max(min, Math.floor(Math.abs(number)))) : fallback;
 }
 
-module.exports = { requestDashScope, cancelDashScope, validateRequest, isAllowedPath, buildUrl };
+module.exports = { requestDashScope, testDashScopeConnection, cancelDashScope, validateRequest, isAllowedPath, buildUrl };

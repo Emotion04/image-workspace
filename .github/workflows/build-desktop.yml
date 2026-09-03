@@ -80,6 +80,7 @@ jobs:
                   if (!(Test-Path "release/win-unpacked/resources/app.asar")) {
                       throw "Windows app.asar is missing"
                   }
+                  node scripts/test-packaged-runtime.cjs release/win-unpacked/resources
 
             - name: Verify macOS bundle
               if: matrix.platform == 'mac'
@@ -95,6 +96,7 @@ jobs:
                   executable="$app_path/Contents/MacOS/Denim Studio"
                   test -x "$executable"
                   test -f "$app_path/Contents/Resources/app.asar"
+                  node scripts/test-packaged-runtime.cjs "$app_path/Contents/Resources"
                   binary_info="$(file "$executable")"
                   echo "$binary_info"
                   case "${{ matrix.arch }}" in

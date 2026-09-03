@@ -328,6 +328,26 @@ function aiHeaders(config: AiConfig, contentType?: string) {
     };
 }
 
+async function nativeOpenAiRequest(config: AiConfig & { channelId?: string }, operation: "models.list" | "image.generate" | "image.edit" | "responses.image", body?: Record<string, unknown>, images?: Array<{ name?: string; dataUrl: string }>, mask?: { name?: string; dataUrl: string }, options?: RequestOptions) {
+    if (typeof window === "undefined" || !window.denimNative?.openAiRequest || !config.channelId) return null;
+    const requestId = nanoid();
+    const onAbort = () => {
+        void window.denimNative?.openAiCancel(requestId);
+    };
+    if (options?.signal?.aborted) throw new DOMException("请求已取消", "AbortError");
+    options?.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+        const result = await window.denimNative.openAiRequest({ requestId, channelId: config.channelId, baseUrl: config.baseUrl, operation, body, requestHeaders: config.requestHeaders, images, mask, timeoutMs: options?.timeoutMs });
+        if (result.status < 200 || result.status >= 300) {
+            const error = readApiErrorMessage(result.data) || readStatusError(result.status, apiText("requestFailed"));
+            throw new Error(error);
+        }
+        return result.data;
+    } finally {
+        options?.signal?.removeEventListener("abort", onAbort);
+    }
+}
+
 function geminiBaseUrl(config: Pick<AiConfig, "baseUrl">) {
     const normalizedBaseUrl = config.baseUrl.trim().replace(/\/+$/, "");
     const lowerBaseUrl = normalizedBaseUrl.toLowerCase();
@@ -555,14 +575,12 @@ async function requestResponsesImage(config: AiConfig, prompt: string, reference
         ];
         body.tools = [imageTool];
 
-        const response = await fetch(aiApiUrl(config, "/responses"), {
-            method: "POST",
-            headers: aiHeaders(config, "application/json"),
-            body: JSON.stringify(body),
-            signal: options?.signal,
-        });
-        if (!response.ok) throw new Error(await readFetchError(response, apiText("requestFailed")));
-        const payload = (await response.json()) as ResponseApiPayload;
+        const nativePayload = await nativeOpenAiRequest(config, "responses.image", body, undefined, undefined, options);
+        const payload = nativePayload ? (nativePayload as ResponseApiPayload) : await (async () => {
+            const response = await fetch(aiApiUrl(config, "/responses"), { method: "POST", headers: aiHeaders(config, "application/json"), body: JSON.stringify(body), signal: options?.signal });
+            if (!response.ok) throw new Error(await readFetchError(response, apiText("requestFailed")));
+            return (await response.json()) as ResponseApiPayload;
+        })();
         validateResponsePayload(payload);
         const image = await parseResponsesImage(payload);
         outputs.push({ id: nanoid(), dataUrl: image });
@@ -829,25 +847,19 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
     const requestSize = resolveRequestSize(quality, config.size);
     const background = normalizeBackground(config.background);
     try {
-        const response = await axios.post<ImageApiResponse>(
-            aiApiUrl(requestConfig, "/images/generations"),
-            {
-                model: requestConfig.model,
-                prompt: withSystemPrompt(requestConfig, prompt),
-                n,
-                ...(quality ? { quality } : {}),
-                ...(requestSize ? { size: requestSize } : {}),
-                ...(background ? { background } : {}),
-                // gpt-image models reject response_format; they always return b64.
-                ...(/gpt-image/.test(requestConfig.model) ? {} : { response_format: "b64_json" }),
-                output_format: IMAGE_OUTPUT_FORMAT,
-            },
-            {
-                headers: aiHeaders(requestConfig, "application/json"),
-                signal: options?.signal,
-            },
-        );
-        const images = await parseImagePayload(response.data);
+        const body = {
+            model: requestConfig.model,
+            prompt: withSystemPrompt(requestConfig, prompt),
+            n,
+            ...(quality ? { quality } : {}),
+            ...(requestSize ? { size: requestSize } : {}),
+            ...(background ? { background } : {}),
+            ...(/gpt-image/.test(requestConfig.model) ? {} : { response_format: "b64_json" }),
+            output_format: IMAGE_OUTPUT_FORMAT,
+        };
+        const nativePayload = await nativeOpenAiRequest(requestConfig, "image.generate", body, undefined, undefined, options);
+        const responseData = nativePayload || (await axios.post<ImageApiResponse>(aiApiUrl(requestConfig, "/images/generations"), body, { headers: aiHeaders(requestConfig, "application/json"), signal: options?.signal })).data;
+        const images = await parseImagePayload(responseData as ImageApiResponse);
         return images;
     } catch (error) {
         throw new Error(readAxiosError(error, apiText("requestFailed")));
@@ -931,8 +943,25 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
     if (mask) formData.set("mask", dataUrlToFile(mask));
 
     try {
-        const response = await axios.post<ImageApiResponse>(aiApiUrl(requestConfig, "/images/edits"), formData, { headers: aiHeaders(requestConfig), signal: options?.signal });
-        const images = await parseImagePayload(response.data);
+        const nativePayload = await nativeOpenAiRequest(
+            requestConfig,
+            "image.edit",
+            {
+                model: requestConfig.model,
+                prompt: withSystemPrompt(requestConfig, requestPrompt),
+                n,
+                ...(!/gpt-image/.test(requestConfig.model) ? { response_format: "b64_json" } : {}),
+                output_format: IMAGE_OUTPUT_FORMAT,
+                ...(quality ? { quality } : {}),
+                ...(requestSize ? { size: requestSize } : {}),
+                ...(background ? { background } : {}),
+            },
+            await Promise.all(references.map(async (image) => ({ name: image.name, dataUrl: await imageToDataUrl(image) }))),
+            mask ? { name: mask.name, dataUrl: await imageToDataUrl(mask) } : undefined,
+            options,
+        );
+        const responseData = nativePayload || (await axios.post<ImageApiResponse>(aiApiUrl(requestConfig, "/images/edits"), formData, { headers: aiHeaders(requestConfig), signal: options?.signal })).data;
+        const images = await parseImagePayload(responseData as ImageApiResponse);
         return images;
     } catch (error) {
         throw new Error(readAxiosError(error, apiText("requestFailed")));
@@ -1006,10 +1035,16 @@ export async function fetchImageModels(config: Pick<AiConfig, "baseUrl" | "apiKe
                 .filter((id): id is string => Boolean(id))
                 .sort((a, b) => a.localeCompare(b));
         }
-        const response = await axios.get<{ data?: Array<{ id?: string }>; error?: { message?: string } }>(buildApiUrl(config.baseUrl, "/models"), {
+        const nativePayload = typeof window !== "undefined" && config.channelId
+            ? window.denimNative?.openAiRequest
+                ? await window.denimNative.openAiRequest({ requestId: nanoid(), channelId: config.channelId, baseUrl: config.baseUrl, operation: "models.list", requestHeaders: config.requestHeaders, allowStagedCredential: Boolean(config.apiKey.trim()) })
+                : null
+            : null;
+        const responseData = nativePayload ? nativePayload.data : (await axios.get<{ data?: Array<{ id?: string }>; error?: { message?: string } }>(buildApiUrl(config.baseUrl, "/models"), {
             headers: { Authorization: `Bearer ${config.apiKey}`, ...(config.requestHeaders || {}) },
-        });
-        return (response.data.data || [])
+        })).data;
+        if (nativePayload && (nativePayload.status < 200 || nativePayload.status >= 300)) throw new Error(readApiErrorMessage(responseData) || readStatusError(nativePayload.status, apiText("modelReadFailed")));
+        return ((responseData as { data?: Array<{ id?: string }> }).data || [])
             .map((model) => model.id)
             .filter((id): id is string => Boolean(id))
             .sort((a, b) => a.localeCompare(b));
@@ -1028,8 +1063,8 @@ export async function fetchChannelModelOptions(channel: ModelChannel): Promise<C
         return models.map((name) => ({ name, capability: guessCapability(name) }));
     }
     const descriptors = await Promise.allSettled([
-        fetchDashScopeModelDescriptors({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, channelId: channel.id }, "IG"),
-        fetchDashScopeModelDescriptors({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, channelId: channel.id }, "VU"),
+        fetchDashScopeModelDescriptors({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, channelId: channel.id, allowStagedCredential: true }, "IG"),
+        fetchDashScopeModelDescriptors({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, channelId: channel.id, allowStagedCredential: true }, "VU"),
     ]);
     const byName = new Map<string, ChannelModel>();
     descriptors.forEach((result) => {
@@ -1044,10 +1079,46 @@ export async function fetchChannelModelOptions(channel: ModelChannel): Promise<C
     });
     if (!byName.size) {
         // Keep the same error behavior as the normal model fetch when both catalog calls fail.
-        const models = await fetchDashScopeModels({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, channelId: channel.id });
+        const models = await fetchDashScopeModels({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, channelId: channel.id, allowStagedCredential: true });
         return models.map((name) => ({ name, capability: guessCapability(name) }));
     }
     return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Test the exact provider catalog route used by channel setup without saving the draft. */
+export async function testChannelConnection(channel: ModelChannel): Promise<ChannelModel[]> {
+    if (!channel.baseUrl.trim()) throw new Error(apiText("modelReadFailed"));
+    if (channel.apiFormat === "dashscope" && typeof window !== "undefined" && window.denimNative?.testDashScopeConnection) {
+        const hasDraftKey = Boolean(channel.apiKey.trim());
+        if (hasDraftKey && window.denimNative.stageNativeCredential) await window.denimNative.stageNativeCredential(channel.id, channel.apiKey);
+        try {
+            const response = await window.denimNative.testDashScopeConnection({ requestId: nanoid(), channelId: channel.id, baseUrl: channel.baseUrl, allowStagedCredential: hasDraftKey });
+            if (response.status < 200 || response.status >= 300) throw new Error(readApiErrorMessage(response.data) || readStatusError(response.status, apiText("modelReadFailed")));
+            const payload = response.data as { output?: { models?: Array<{ model?: string }> } };
+            const models = payload.output?.models || [];
+            return models
+                .map((model) => model.model?.trim())
+                .filter((name): name is string => Boolean(name))
+                .map((name) => ({ name, capability: guessCapability(name) }));
+        } catch (error) {
+            if (hasDraftKey) void window.denimNative.discardStagedNativeCredential(channel.id);
+            throw error;
+        }
+    }
+    if (channel.apiFormat === "openai" && typeof window !== "undefined" && window.denimNative?.testOpenAiConnection) {
+        const hasDraftKey = Boolean(channel.apiKey.trim());
+        if (hasDraftKey && window.denimNative.stageNativeCredential) await window.denimNative.stageNativeCredential(channel.id, channel.apiKey);
+        try {
+            const response = await window.denimNative.testOpenAiConnection({ requestId: nanoid(), channelId: channel.id, baseUrl: channel.baseUrl, allowStagedCredential: hasDraftKey, requestHeaders: channel.requestHeaders });
+            if (response.status < 200 || response.status >= 300) throw new Error(readApiErrorMessage(response.data) || readStatusError(response.status, apiText("modelReadFailed")));
+            const payload = response.data as { data?: Array<{ id?: string }> };
+            return (payload.data || []).map((model) => model.id).filter((id): id is string => Boolean(id)).map((name) => ({ name, capability: guessCapability(name) }));
+        } catch (error) {
+            if (hasDraftKey) void window.denimNative.discardStagedNativeCredential(channel.id);
+            throw error;
+        }
+    }
+    return fetchChannelModelOptions(channel);
 }
 
 const defaultGeminiConfig: Pick<AiConfig, "baseUrl" | "apiKey" | "apiFormat" | "model" | "systemPrompt"> = {

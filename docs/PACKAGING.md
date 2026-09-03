@@ -56,7 +56,7 @@ npm run electron:build:mac:arm64    # Apple Silicon
 - macOS Intel：`macos-15-intel`
 - macOS arm64：`macos-15`
 
-`build-desktop.yml` 的每个 runner 都会执行依赖安装（含阿里 SDK）、类型检查、无费用契约测试、桌面生产构建、产物结构校验和 artifact 上传。推送 `main`/`master` 会自动编译三平台测试包并上传 artifact；`quality.yml` 只在 Pull Request 做轻量检查，避免重复构建。`workflow_dispatch` 用于手动验证，推送 `v*` 标签会在同一矩阵基础上自动创建 GitHub Release。
+`build-desktop.yml` 的每个 runner 都会执行依赖安装（含阿里 SDK）、类型检查、无费用契约测试、桌面生产构建、产物结构校验、实际加载阿里 SDK 及 artifact 上传。推送 `main`/`master` 会自动编译三平台测试包并上传 artifact；`quality.yml` 只在 Pull Request 做轻量检查，避免重复构建。`workflow_dispatch` 用于手动验证，推送 `v*` 标签会在同一矩阵基础上自动创建 GitHub Release。
 
 macOS 解包目录由 electron-builder 按默认架构决定：x64 通常是 `release/mac`，arm64 通常是 `release/mac-arm64`。CI 不依赖固定目录，而是自动寻找 `.app` 并用 `file` 校验二进制架构；这能避免只修改功能或升级 electron-builder 后出现“构建成功但验证失败”的假故障。
 
@@ -67,6 +67,8 @@ macOS 解包目录由 electron-builder 按默认架构决定：x64 通常是 `re
 3. 如果 Actions 报错，根据对应 runner 的日志修改后再次推送。
 4. 重大更新时创建并推送版本标签，例如 `git tag v0.16.1; git push origin v0.16.1`，由 Actions 自动打包并发布。
 5. 在 Actions 和 Release 页面检查三平台产物。
+
+若当前 `main` 构建已经完成但尚未创建 Release，有两个选择：从该 workflow run 的 Artifacts 下载文件，在 GitHub 的 Releases 页面手动创建版本并上传；或者在对应 commit 创建 `v*` 标签。后者会重新构建三平台，然后自动生成可复现的 Release，适合作为正式发布方式。
 
 ## 常见问题
 

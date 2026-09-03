@@ -23,7 +23,7 @@
         "models:test-dashscope:catalog": "electron scripts/test-dashscope-models.cjs --catalog",
         "models:test-dashscope:ipc": "electron scripts/test-dashscope-ipc.cjs",
         "models:test-dashscope:ipc-contract": "node scripts/test-dashscope-ipc-contract.cjs",
-        "test:contracts": "node --test scripts/test-credential-vault-contract.cjs scripts/test-dashscope-ipc-contract.cjs scripts/test-viapi-contract.cjs",
+        "test:contracts": "node --test scripts/test-credential-vault-contract.cjs scripts/test-dashscope-ipc-contract.cjs scripts/test-openai-compatible-contract.cjs scripts/test-viapi-contract.cjs",
         "format": "prettier --write .",
         "format:check": "prettier --check ."
     },
@@ -93,6 +93,7 @@
         "extraResources": [
             { "from": "node_modules/@alicloud", "to": "node_modules/@alicloud" },
             { "from": "node_modules/@darabonba", "to": "node_modules/@darabonba" },
+            { "from": "node_modules/@tootallnate", "to": "node_modules/@tootallnate" },
             { "from": "node_modules/http-proxy-agent", "to": "node_modules/http-proxy-agent" },
             { "from": "node_modules/https-proxy-agent", "to": "node_modules/https-proxy-agent" },
             { "from": "node_modules/socks-proxy-agent", "to": "node_modules/socks-proxy-agent" },
