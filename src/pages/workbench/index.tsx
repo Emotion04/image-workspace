@@ -512,7 +512,7 @@ export default function WorkbenchPage() {
                                     <span>{workflowProgress?.message || "正在整理商品细节并生成画面"}</span>
                                     <span className="text-[#bd7841]">{workflowProgress ? `第 ${workflowProgress.attempt}/${workflowProgress.maxAttempts} 次` : "处理中"}</span>
                                 </div>
-                                <Progress percent={64} showInfo={false} strokeColor="#bd7841" trailColor="#e9edef" status="active" />
+                                <Progress percent={64} showInfo={false} strokeColor="#bd7841" railColor="#e9edef" status="active" />
                             </div>
                         ) : null}
                         <div className="mt-4 grid gap-3">

@@ -87,6 +87,7 @@
 - `src/domain/generation/model-adapter.ts` 是 provider Adapter Interface。页面不直接调用供应商 API。
 - `src/services/generation-history.ts` 是历史边界；`src/services/generation/result-persistence.ts` 只在显式保存时写入资产。
 - `src/services/api/prompts.ts` 是唯一提示词目录；提示词列表、选择弹窗和收藏 store 应复用共享 Module。
+- `src/components/ui/motion/` 是统一的交互反馈层。`motionTokens` 和根级 `MotionConfig` 定义时长、缓动与降动效行为；设置、任务、历史和生图流程应复用语义化反馈组件，不在页面内重复实现动画。
 - Provider transport 保持在 `src/services/api/`；桌面端已经通过具名 Model Gateway 操作承载 OpenAI-compatible 的 `image.generate`、`image.edit`、`responses.image`、`models.list`，DashScope/VIAPI 继续使用各自的 typed transport。后续补齐 `vision.analyze` 和流式文本迁移，不能做任意 URL/Header 的通用 IPC 隧道。
 
 ## Runtime and deployment

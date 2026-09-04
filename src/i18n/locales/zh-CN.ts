@@ -945,6 +945,7 @@ export default {
             imageProtocolDescription: "同一模型可选择 Images API（/images）或 Responses image_generation（/responses）。",
             testConnection: "测试连接（可选）",
             connectionSucceeded: "连接成功，读取到 {{count}} 个模型",
+            connectionVerified: "已验证",
             connectionFailed: "渠道连接测试失败",
             connectionDetailsCopied: "失败详情已复制到剪贴板",
             connectionCopyFailed: "复制失败，请手动复制下方详情",

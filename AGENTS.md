@@ -38,6 +38,7 @@
 - Catalog refreshes must invalidate every consumer through the shared catalog update event.
 - Keep user-facing actions semantically distinct: `使用` applies a prompt to the workbench, `收藏` saves a prompt favorite, and `保存到我的资产` persists generated media.
 - Use `workbenchPath()`/`readLaunchIntent()` for prompt, task, asset, and history deep links. Do not hand-build query strings in individual pages. A history launch must carry `historyId` so the workbench can restore its prompt and references.
+- Shared interaction feedback lives under `src/components/ui/motion/`. Use `motionTokens`, the root `MotionConfig`, and semantic components such as `StatusIndicator` for loading/success/error/warning states. Do not create page-local animation timings or duplicate keyframes for the same semantic state; all primitives must honor the user's reduced-motion preference.
 
 ## Desktop Packaging
 

@@ -72,7 +72,13 @@ async function performRequest({ requestId, baseUrl, operation, apiKey, body, ima
         const cause = error && typeof error === "object" && error.cause && typeof error.cause === "object" ? error.cause : null;
         const code = cause && typeof cause.code === "string" ? cause.code : error && typeof error === "object" && typeof error.code === "string" ? error.code : "";
         const message = error instanceof Error ? error.message : String(error || "未知错误");
-        throw new Error(`OpenAI-compatible 网络请求失败：${message}${code ? ` [${code}]` : ""}（operation=${operation}；requestId=${requestId || "unknown"}）`);
+        const formatted = new Error(`OpenAI-compatible 网络请求失败：${message}${code ? ` [${code}]` : ""}（operation=${operation}；requestId=${requestId || "unknown"}）`);
+        formatted.provider = "OpenAI-compatible";
+        formatted.code = code || "NETWORK_ERROR";
+        formatted.requestId = requestId || "unknown";
+        formatted.endpoint = `${normalizeBaseUrl(baseUrl)}${pathForOperation(operation)}`;
+        formatted.cause = error;
+        throw formatted;
     } finally {
         clearTimeout(timeout);
         if (requestId) activeRequests.delete(requestId);

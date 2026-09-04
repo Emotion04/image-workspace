@@ -67,7 +67,13 @@ function formatTransportError(provider, request, endpoint, error) {
     const cause = error && typeof error === "object" && error.cause && typeof error.cause === "object" ? error.cause : null;
     const message = error instanceof Error ? error.message : String(error || "未知错误");
     const code = cause && typeof cause.code === "string" ? cause.code : error && typeof error === "object" && typeof error.code === "string" ? error.code : "";
-    return new Error(`${provider} 网络请求失败：${message}${code ? ` [${code}]` : ""}（${request.method} ${endpoint}；requestId=${request.requestId}）`);
+    const formatted = new Error(`${provider} 网络请求失败：${message}${code ? ` [${code}]` : ""}（${request.method} ${endpoint}；requestId=${request.requestId}）`);
+    formatted.provider = provider;
+    formatted.code = code || "NETWORK_ERROR";
+    formatted.requestId = request.requestId;
+    formatted.endpoint = endpoint;
+    formatted.cause = error;
+    return formatted;
 }
 
 function cancelDashScope(requestId) {

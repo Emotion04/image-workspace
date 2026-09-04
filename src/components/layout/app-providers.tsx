@@ -15,6 +15,8 @@ import { getAntThemeConfig } from "@/lib/app-theme";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { loadNativeCredentialStatus, loadStoredSecrets, migrateNativeChannelCredentials } from "@/lib/native-secure-storage";
 import { useConfigStore } from "@/stores/use-config-store";
+import { MotionConfig } from "motion/react";
+import { motionTokens } from "@/components/ui/motion/motion-tokens";
 
 const queryClient = new QueryClient({
     defaultOptions: {
@@ -67,14 +69,16 @@ export function AppProviders({ children }: { children: ReactNode }) {
     }, []);
 
     return (
-        <ConfigProvider locale={locale === "zh-CN" ? zhCN : enUS} theme={getAntThemeConfig(dark)}>
-            <ProConfigProvider dark={dark}>
-                <App>
-                    <QueryClientProvider client={queryClient}>
-                        <ClientRootInit>{children}</ClientRootInit>
-                    </QueryClientProvider>
-                </App>
-            </ProConfigProvider>
-        </ConfigProvider>
+        <MotionConfig reducedMotion="user" transition={{ duration: motionTokens.duration.standard, ease: motionTokens.ease.standard }}>
+            <ConfigProvider locale={locale === "zh-CN" ? zhCN : enUS} theme={getAntThemeConfig(dark)}>
+                <ProConfigProvider dark={dark}>
+                    <App>
+                        <QueryClientProvider client={queryClient}>
+                            <ClientRootInit>{children}</ClientRootInit>
+                        </QueryClientProvider>
+                    </App>
+                </ProConfigProvider>
+            </ConfigProvider>
+        </MotionConfig>
     );
 }

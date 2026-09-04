@@ -8,6 +8,7 @@ import { ModelScriptEditor } from "./model-script-editor";
 import { ModelSelectModal } from "./model-select-modal";
 import { testChannelConnection } from "@/services/api/image";
 import { copyDiagnosticText, describeConnectionError, type ConnectionDiagnostic } from "@/services/api/connection-diagnostics";
+import { StatusIndicator, type StatusIndicatorState } from "@/components/ui/motion/status-indicator";
 
 type ScriptTarget = { name: string; capability: ModelCapability; value: string };
 
@@ -19,6 +20,7 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
     const [scriptTarget, setScriptTarget] = useState<ScriptTarget | null>(null);
     const [testing, setTesting] = useState(false);
     const [testError, setTestError] = useState<ConnectionDiagnostic | null>(null);
+    const [testStatus, setTestStatus] = useState<StatusIndicatorState>("idle");
     const apiFormatOptions: Array<{ label: string; value: ApiCallFormat }> = [
         { label: "OpenAI", value: "openai" },
         { label: "Gemini", value: "gemini" },
@@ -34,6 +36,7 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
         if (open && channel) {
             setDraft(channel);
             setTestError(null);
+            setTestStatus("idle");
         }
     }, [open, channel]);
 
@@ -42,6 +45,7 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
     const patch = (value: Partial<ModelChannel>) => {
         setDraft((current) => (current ? { ...current, ...value } : current));
         setTestError(null);
+        setTestStatus("idle");
     };
     const setModels = (models: ChannelModel[]) => patch({ models });
 
@@ -63,12 +67,15 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
     const test = async () => {
         setTesting(true);
         setTestError(null);
+        setTestStatus("loading");
         try {
             const models = await testChannelConnection(draft);
+            setTestStatus("success");
             message.success(t("config.channelEditor.connectionSucceeded", { count: models.length }));
         } catch (error) {
             const diagnostic = describeConnectionError(error, draft);
             setTestError(diagnostic);
+            setTestStatus("error");
             const copied = await copyDiagnosticText(diagnostic.clipboardText);
             message.error(`${diagnostic.summary}${copied ? `（${t("config.channelEditor.connectionDetailsCopied")}）` : ""}`);
         } finally {
@@ -106,6 +113,7 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
                     <Button icon={<Wifi className="size-4" />} loading={testing} onClick={() => void test()}>
                         {t("config.channelEditor.testConnection")}
                     </Button>
+                    <StatusIndicator state={testing ? "idle" : testStatus} label={testStatus === "success" ? t("config.channelEditor.connectionVerified") : undefined} />
                     <Button type="primary" onClick={save}>
                         {t("common.save")}
                     </Button>
@@ -144,7 +152,7 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
                     className="mt-4"
                     type="error"
                     showIcon
-                    message={testError.summary}
+                    title={testError.summary}
                     description={
                         <div className="space-y-2">
                             <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-red-50 p-2 text-xs leading-5 text-red-900 dark:bg-red-950/30 dark:text-red-100">{testError.details}</pre>

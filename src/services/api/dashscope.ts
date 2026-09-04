@@ -78,6 +78,7 @@ export async function requestDashScopeImage(config: DashScopeConfig, prompt: str
 
 export async function requestDashScopeImageDetailed(config: DashScopeConfig, prompt: string, references: ReferenceImage[], options: DashScopeRequestOptions = {}): Promise<DashScopeImageResult> {
     if (!config.apiKey.trim() && !canUseNativeDashScope(config)) throw new DashScopeError("请先配置 DashScope API Key", { code: "AUTH_REQUIRED", retryable: false });
+    assertDashScopeBrowserTransport(config);
     const model = normalizeModelName(config.model);
     const capabilities = getDashScopeModelCapabilities(model);
     if (capabilities.kind === "vision") throw new DashScopeError("当前模型是视觉理解模型，不能用于图片生成", { code: "MODEL_CAPABILITY_MISMATCH" });
@@ -136,6 +137,7 @@ export async function requestDashScopeVision(
     options: Pick<DashScopeRequestOptions, "signal" | "providerParameters"> = {},
 ) {
     if (!config.apiKey.trim() && !canUseNativeDashScope(config)) throw new DashScopeError("请先配置 DashScope API Key", { code: "AUTH_REQUIRED", retryable: false });
+    assertDashScopeBrowserTransport(config);
     const model = normalizeModelName(config.model);
     const capabilities = getDashScopeModelCapabilities(model);
     if (capabilities.kind === "image") throw new DashScopeError("当前模型是图片生成模型，不能用于视觉理解", { code: "MODEL_CAPABILITY_MISMATCH" });
@@ -171,6 +173,7 @@ export async function fetchDashScopeModels(config: Pick<DashScopeConfig, "baseUr
 
 export async function fetchDashScopeModelDescriptors(config: Pick<DashScopeConfig, "baseUrl" | "apiKey" | "channelId" | "allowStagedCredential">, capability?: "IG" | "VU") {
     if (!config.apiKey.trim() && !canUseNativeDashScope(config)) throw new DashScopeError("请先配置 DashScope API Key", { code: "AUTH_REQUIRED", retryable: false });
+    assertDashScopeBrowserTransport(config);
     const pageSize = 100;
     const maxPages = 10;
     const descriptors: DashScopeModelDescriptor[] = [];
@@ -316,6 +319,7 @@ async function requestNative<T>(native: NativeDashScopeRequest | undefined, meth
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
         const response = await window.denimNative.dashscopeRequest({ requestId, channelId: native.channelId, baseUrl: native.baseUrl, path: native.path, method, body, asyncRequest: native.asyncRequest, allowStagedCredential: native.allowStagedCredential, timeoutMs: DEFAULT_HTTP_TIMEOUT_MS });
+        if (signal?.aborted) throw new DashScopeError("请求已取消", { code: "REQUEST_CANCELED", retryable: false });
         return { status: response.status, data: response.data as T };
     } finally {
         signal?.removeEventListener("abort", onAbort);
@@ -333,9 +337,28 @@ function normalizeDashScopeError(error: unknown): DashScopeError {
         }
         return normalized;
     }
+    const metadata = (error && typeof error === "object" ? error : {}) as {
+        status?: unknown;
+        code?: unknown;
+        requestId?: unknown;
+        payload?: unknown;
+    };
     const message = error instanceof Error ? error.message : "DashScope 请求失败";
+    const networkFailure = /network|fetch failed|econn|etimedout|enotfound|网络请求失败|超时|timeout/i.test(message) || metadata.code === "NETWORK_ERROR" || metadata.code === "TIMEOUT";
+    const options = {
+        status: typeof metadata.status === "number" ? metadata.status : undefined,
+        code: typeof metadata.code === "string" ? metadata.code : undefined,
+        requestId: typeof metadata.requestId === "string" ? metadata.requestId : undefined,
+        payload: metadata.payload,
+    };
     if (/abort|cancel|取消/i.test(message)) return new DashScopeError("请求已取消", { code: "REQUEST_CANCELED", retryable: false });
-    if (/network|fetch failed|econn|etimedout|enotfound|超时|timeout/i.test(message)) return new DashScopeError(message, { code: "NETWORK_ERROR", retryable: true });
+    if (networkFailure || options.code || options.requestId || options.status !== undefined || options.payload !== undefined) {
+        return new DashScopeError(message, {
+            ...options,
+            code: options.code || (networkFailure ? "NETWORK_ERROR" : "IPC_ERROR"),
+            retryable: networkFailure || isRetryableStatus(options.status) || isRetryableCode(options.code),
+        });
+    }
     return new DashScopeError(message);
 }
 
@@ -463,6 +486,23 @@ function nativeRequest(config: Pick<DashScopeConfig, "baseUrl" | "channelId" | "
 
 function canUseNativeDashScope(config: Pick<DashScopeConfig, "channelId">) {
     return Boolean(config.channelId?.trim() && typeof window !== "undefined" && window.denimNative?.dashscopeRequest);
+}
+
+function assertDashScopeBrowserTransport(config: Pick<DashScopeConfig, "baseUrl" | "channelId">) {
+    if (canUseNativeDashScope(config) || typeof window === "undefined") return;
+    let host = "";
+    try {
+        host = new URL(config.baseUrl).hostname.toLowerCase();
+    } catch {
+        return;
+    }
+    const isDashScopeHost = host === "dashscope.aliyuncs.com" || host === "dashscope-intl.aliyuncs.com" || host.endsWith(".maas.aliyuncs.com");
+    if (isDashScopeHost) {
+        throw new DashScopeError("浏览器预览不能直接读取 DashScope 模型目录，请使用 Electron 开发模式（npm run electron:dev）或服务器代理", {
+            code: "BROWSER_RUNTIME_UNSUPPORTED",
+            retryable: false,
+        });
+    }
 }
 
 function dashScopeHeaders(apiKey: string, asyncRequest = false) {

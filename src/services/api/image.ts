@@ -347,9 +347,16 @@ async function nativeOpenAiRequest(config: AiConfig & { channelId?: string }, op
     options?.signal?.addEventListener("abort", onAbort, { once: true });
     try {
         const result = await window.denimNative.openAiRequest({ requestId, channelId: config.channelId, baseUrl: config.baseUrl, operation, body, requestHeaders: config.requestHeaders, images, mask, timeoutMs: options?.timeoutMs });
+        if (options?.signal?.aborted) throw new DOMException("请求已取消", "AbortError");
         if (result.status < 200 || result.status >= 300) {
-            const error = readApiErrorMessage(result.data) || readStatusError(result.status, apiText("requestFailed"));
-            throw new Error(error);
+            const error = new Error(readApiErrorMessage(result.data) || readStatusError(result.status, apiText("requestFailed")));
+            throw attachProviderErrorMetadata(error, {
+                provider: "OpenAI-compatible",
+                status: result.status,
+                providerPayload: result.data,
+                requestId: result.requestId,
+                code: readApiErrorCode(result.data),
+            });
         }
         return result.data;
     } finally {
@@ -1087,6 +1094,11 @@ export async function fetchChannelModelOptions(channel: ModelChannel): Promise<C
         });
     });
     if (!byName.size) {
+        const browserFailure = descriptors.find(
+            (result): result is PromiseRejectedResult =>
+                result.status === "rejected" && result.reason instanceof DashScopeError && result.reason.code === "BROWSER_RUNTIME_UNSUPPORTED",
+        );
+        if (browserFailure) throw browserFailure.reason;
         // Keep the same error behavior as the normal model fetch when both catalog calls fail.
         const models = await fetchDashScopeModels({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, channelId: channel.id, allowStagedCredential: true });
         return models.map((name) => ({ name, capability: guessCapability(name) }));

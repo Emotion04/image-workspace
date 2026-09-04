@@ -989,6 +989,7 @@ export default {
             imageProtocolDescription: "Use the Images API (/images) or Responses image_generation (/responses) for this OpenAI-compatible channel.",
             testConnection: "Test connection (optional)",
             connectionSucceeded: "Connected. Found {{count}} models",
+            connectionVerified: "Verified",
             connectionFailed: "Provider connection test failed",
             connectionDetailsCopied: "Failure details copied to clipboard",
             connectionCopyFailed: "Copy failed. Copy the details below manually.",

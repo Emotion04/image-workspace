@@ -142,7 +142,7 @@ export default function BatchPage() {
                                     {completed} / {tasks.length || 0} 完成
                                 </span>
                             </div>
-                            <Progress percent={progress} showInfo={false} strokeColor="#bd7841" trailColor="#e6ebed" />
+                            <Progress percent={progress} showInfo={false} strokeColor="#bd7841" railColor="#e6ebed" />
                         </div>
                         {tasks.length ? (
                             <div className="space-y-2">

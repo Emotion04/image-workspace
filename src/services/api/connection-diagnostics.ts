@@ -26,6 +26,7 @@ export function describeConnectionError(error: unknown, channel: Pick<ModelChann
     const response = metadata.response && typeof metadata.response === "object" ? metadata.response : undefined;
     const status = metadata.status ?? response?.status;
     const providerPayload = metadata.providerPayload ?? metadata.payload ?? response?.data;
+    const provider = metadata.provider || providerName(channel.apiFormat);
     const details = [
         `时间: ${new Date().toISOString()}`,
         `渠道 ID: ${channel.id}`,
@@ -33,7 +34,7 @@ export function describeConnectionError(error: unknown, channel: Pick<ModelChann
         `运行时: ${typeof window !== "undefined" && window.denimNative ? "Electron 主进程 IPC" : "浏览器 renderer"}`,
         `端点: ${safeEndpoint(channel.baseUrl)}`,
         `错误: ${summary}`,
-        metadata.provider ? `供应商: ${String(metadata.provider)}` : "",
+        provider ? `供应商: ${String(provider)}` : "",
         status ? `HTTP 状态: ${String(status)}` : "",
         metadata.code ? `错误码: ${String(metadata.code)}` : "",
         metadata.requestId ? `Request ID: ${String(metadata.requestId)}` : "",
@@ -89,6 +90,12 @@ function safeCause(value: unknown) {
         return redact(`${cause.message}${cause.code ? ` [${String(cause.code)}]` : ""}`).slice(0, 1000);
     }
     return redact(String(value)).slice(0, 1000);
+}
+
+function providerName(apiFormat: ModelChannel["apiFormat"]) {
+    if (apiFormat === "dashscope") return "DashScope";
+    if (apiFormat === "gemini") return "Gemini";
+    return "OpenAI-compatible";
 }
 
 function redact(value: string) {
