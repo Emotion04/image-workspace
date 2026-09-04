@@ -9,6 +9,7 @@ import { buildImageReferencePromptText } from "@/lib/image-reference-prompt";
 import { imageToDataUrl } from "@/services/image-storage";
 import type { ReferenceImage } from "@/types/image";
 import { fetchDashScopeModelDescriptors, fetchDashScopeModels, DashScopeError, requestDashScopeImage, requestDashScopeVision, type DashScopeRequestOptions } from "./dashscope";
+import { attachProviderErrorMetadata } from "./connection-diagnostics";
 
 const apiText = (key: string, options?: Record<string, unknown>) => i18n.t(`apiErrors.${key}`, options);
 
@@ -284,10 +285,18 @@ function readApiErrorMessage(value: unknown): string {
     return readApiErrorMessage(payload.msg) || readApiErrorMessage(payload.message) || readApiErrorMessage(errorMsg) || readApiErrorMessage(payload.detail) || "";
 }
 
+function readApiErrorCode(value: unknown): string {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+    const payload = value as { code?: unknown; error_code?: unknown; error?: unknown };
+    const nestedCode = payload.error && typeof payload.error === "object" && !Array.isArray(payload.error) ? (payload.error as { code?: unknown }).code : undefined;
+    const code = [payload.code, payload.error_code, nestedCode].find((item) => (typeof item === "string" && item.trim()) || (typeof item === "number" && Number.isFinite(item)));
+    return code === undefined ? "" : String(code).trim();
+}
+
 function readAxiosError(error: unknown, fallback: string) {
     if (axios.isCancel(error)) return apiText("requestCanceled");
     if (axios.isAxiosError(error)) {
-        if (!error.response && error.code === "ERR_NETWORK") return apiText("requestFailed");
+        if (!error.response && error.code === "ERR_NETWORK") return apiText("browserNetwork");
         const responseData = error.response?.data;
         // Prefer the API error from the response body.
         const apiMsg = readApiErrorMessage(responseData);
@@ -1093,7 +1102,15 @@ export async function testChannelConnection(channel: ModelChannel): Promise<Chan
         if (hasDraftKey && window.denimNative.stageNativeCredential) await window.denimNative.stageNativeCredential(channel.id, channel.apiKey);
         try {
             const response = await window.denimNative.testDashScopeConnection({ requestId: nanoid(), channelId: channel.id, baseUrl: channel.baseUrl, allowStagedCredential: hasDraftKey });
-            if (response.status < 200 || response.status >= 300) throw new Error(readApiErrorMessage(response.data) || readStatusError(response.status, apiText("modelReadFailed")));
+            if (response.status < 200 || response.status >= 300) {
+                throw attachProviderErrorMetadata(new Error(readApiErrorMessage(response.data) || readStatusError(response.status, apiText("modelReadFailed"))), {
+                    provider: "DashScope",
+                    status: response.status,
+                    providerPayload: response.data,
+                    requestId: response.requestId,
+                    code: readApiErrorCode(response.data),
+                });
+            }
             const payload = response.data as { output?: { models?: Array<{ model?: string }> } };
             const models = payload.output?.models || [];
             return models
@@ -1110,7 +1127,15 @@ export async function testChannelConnection(channel: ModelChannel): Promise<Chan
         if (hasDraftKey && window.denimNative.stageNativeCredential) await window.denimNative.stageNativeCredential(channel.id, channel.apiKey);
         try {
             const response = await window.denimNative.testOpenAiConnection({ requestId: nanoid(), channelId: channel.id, baseUrl: channel.baseUrl, allowStagedCredential: hasDraftKey, requestHeaders: channel.requestHeaders });
-            if (response.status < 200 || response.status >= 300) throw new Error(readApiErrorMessage(response.data) || readStatusError(response.status, apiText("modelReadFailed")));
+            if (response.status < 200 || response.status >= 300) {
+                throw attachProviderErrorMetadata(new Error(readApiErrorMessage(response.data) || readStatusError(response.status, apiText("modelReadFailed"))), {
+                    provider: "OpenAI-compatible",
+                    status: response.status,
+                    providerPayload: response.data,
+                    requestId: response.requestId,
+                    code: readApiErrorCode(response.data),
+                });
+            }
             const payload = response.data as { data?: Array<{ id?: string }> };
             return (payload.data || []).map((model) => model.id).filter((id): id is string => Boolean(id)).map((name) => ({ name, capability: guessCapability(name) }));
         } catch (error) {

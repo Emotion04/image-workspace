@@ -24,6 +24,7 @@ async function runDashScopeRequest(app, safeStorage, input, includeStaged = fals
     const request = validateRequest(input);
     const apiKey = await readNativeChannelCredential(app, safeStorage, request.channelId, { includeStaged });
     if (!apiKey) throw new Error("DashScope API Key 未配置或无法读取");
+    const endpoint = buildUrl(request.baseUrl, request.path);
 
     const controller = new AbortController();
     let timedOut = false;
@@ -34,7 +35,7 @@ async function runDashScopeRequest(app, safeStorage, input, includeStaged = fals
     activeRequests.set(request.requestId, controller);
     try {
         try {
-            const response = await fetch(buildUrl(request.baseUrl, request.path), {
+            const response = await fetch(endpoint, {
                 method: request.method,
                 headers: {
                     Authorization: `Bearer ${apiKey}`,
@@ -53,13 +54,20 @@ async function runDashScopeRequest(app, safeStorage, input, includeStaged = fals
             }
             return { requestId: request.requestId, status: response.status, data };
         } catch (error) {
-            if (timedOut) throw new Error("DashScope 请求超时");
-            throw error;
+            if (timedOut) throw new Error(`DashScope 请求超时（${request.method} ${endpoint}；requestId=${request.requestId}）`);
+            throw formatTransportError("DashScope", request, endpoint, error);
         }
     } finally {
         clearTimeout(timer);
         activeRequests.delete(request.requestId);
     }
+}
+
+function formatTransportError(provider, request, endpoint, error) {
+    const cause = error && typeof error === "object" && error.cause && typeof error.cause === "object" ? error.cause : null;
+    const message = error instanceof Error ? error.message : String(error || "未知错误");
+    const code = cause && typeof cause.code === "string" ? cause.code : error && typeof error === "object" && typeof error.code === "string" ? error.code : "";
+    return new Error(`${provider} 网络请求失败：${message}${code ? ` [${code}]` : ""}（${request.method} ${endpoint}；requestId=${request.requestId}）`);
 }
 
 function cancelDashScope(requestId) {

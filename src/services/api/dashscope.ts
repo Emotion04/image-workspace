@@ -54,14 +54,16 @@ export class DashScopeError extends Error {
     readonly status?: number;
     readonly code?: string;
     readonly requestId?: string;
+    readonly payload?: unknown;
     readonly retryable: boolean;
 
-    constructor(message: string, options: { status?: number; code?: string; requestId?: string; retryable?: boolean } = {}) {
+    constructor(message: string, options: { status?: number; code?: string; requestId?: string; payload?: unknown; retryable?: boolean } = {}) {
         super(message);
         this.name = "DashScopeError";
         this.status = options.status;
         this.code = options.code;
         this.requestId = options.requestId;
+        this.payload = options.payload;
         this.retryable = options.retryable ?? (isRetryableStatus(options.status) || isRetryableCode(options.code));
     }
 }
@@ -325,7 +327,10 @@ function normalizeDashScopeError(error: unknown): DashScopeError {
     if (axios.isCancel(error) || (typeof DOMException !== "undefined" && error instanceof DOMException && error.name === "AbortError")) return new DashScopeError("请求已取消", { code: "REQUEST_CANCELED", retryable: false });
     if (axios.isAxiosError(error)) {
         const normalized = errorFromPayload(error.response?.status, error.response?.data, error.message);
-        if (!error.response && !error.code?.toLowerCase().includes("abort")) return new DashScopeError(normalized.message, { code: error.code || "NETWORK_ERROR", retryable: true });
+        if (!error.response && !error.code?.toLowerCase().includes("abort")) {
+            const message = error.code === "ERR_NETWORK" ? "浏览器无法读取 DashScope 响应（可能是 CORS 或代理限制）" : normalized.message;
+            return new DashScopeError(message, { code: error.code || "NETWORK_ERROR", retryable: true });
+        }
         return normalized;
     }
     const message = error instanceof Error ? error.message : "DashScope 请求失败";
@@ -349,7 +354,7 @@ function errorFromPayload(status: number | undefined, payload: unknown, fallback
     const code = firstCode(record?.code, nestedError?.code, record?.error_code);
     const message = firstString(record?.message, record?.msg, record?.error, nestedError?.message, record?.error_message) || fallback;
     const requestId = firstString(record?.request_id, nestedError?.request_id);
-    return new DashScopeError(message, { status, code, requestId });
+    return new DashScopeError(message, { status, code, requestId, payload });
 }
 
 function errorFromTask(payload: DashScopePayload, state: string) {

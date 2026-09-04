@@ -56,7 +56,9 @@ async function performRequest({ requestId, baseUrl, operation, apiKey, body, ima
             headers["Content-Type"] = "application/json";
             requestBody = JSON.stringify(body);
         }
-        const response = await fetch(`${normalizeBaseUrl(baseUrl)}${pathForOperation(operation)}`, { method: operation === "models.list" ? "GET" : "POST", headers, body: requestBody, signal: controller.signal });
+        const endpoint = `${normalizeBaseUrl(baseUrl)}${pathForOperation(operation)}`;
+        const method = operation === "models.list" ? "GET" : "POST";
+        const response = await fetch(endpoint, { method, headers, body: requestBody, signal: controller.signal });
         const text = await response.text();
         let data;
         try {
@@ -66,8 +68,11 @@ async function performRequest({ requestId, baseUrl, operation, apiKey, body, ima
         }
         return { status: response.status, data };
     } catch (error) {
-        if (error?.name === "AbortError") throw new Error("模型请求超时");
-        throw error;
+        if (error?.name === "AbortError") throw new Error(`模型请求超时（operation=${operation}；requestId=${requestId || "unknown"}）`);
+        const cause = error && typeof error === "object" && error.cause && typeof error.cause === "object" ? error.cause : null;
+        const code = cause && typeof cause.code === "string" ? cause.code : error && typeof error === "object" && typeof error.code === "string" ? error.code : "";
+        const message = error instanceof Error ? error.message : String(error || "未知错误");
+        throw new Error(`OpenAI-compatible 网络请求失败：${message}${code ? ` [${code}]` : ""}（operation=${operation}；requestId=${requestId || "unknown"}）`);
     } finally {
         clearTimeout(timeout);
         if (requestId) activeRequests.delete(requestId);

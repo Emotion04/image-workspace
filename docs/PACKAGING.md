@@ -21,6 +21,19 @@ npm run typecheck
 npm run electron:build:win
 ```
 
+### 加速本地调试
+
+不需要每次都生成安装包。最快的桌面回归方式是在新终端执行：
+
+```powershell
+# 已经安装过依赖时不要重复 npm ci
+npm run build -- --base ./
+npx electron-builder --win --x64 --dir --publish never
+node scripts/test-packaged-runtime.cjs release/win-unpacked/resources
+```
+
+`--dir` 只生成 `release/win-unpacked/`，适合启动并验证 Electron 运行时；需要给别人安装时再执行 `npm run electron:build:win` 生成 NSIS 和 portable。Electron、NSIS 和 portable 工具会使用本机缓存，通常不必清理 `release/` 或重新下载。关闭正在运行的桌面程序后再构建，避免 Windows 文件锁；日常完整修改仍可直接 push，交给 GitHub Actions 三平台矩阵构建。
+
 产物位于 `release/`：
 
 - `Denim-Studio-<version>-x64-setup.exe`：NSIS 安装版

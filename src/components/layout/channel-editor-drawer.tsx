@@ -1,5 +1,5 @@
-import { App, Button, Drawer, Input, Segmented, Select, Space } from "antd";
-import { ListPlus, Trash2, Wifi } from "lucide-react";
+import { Alert, App, Button, Drawer, Input, Segmented, Select, Space } from "antd";
+import { Clipboard, ListPlus, Trash2, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -7,6 +7,7 @@ import { defaultBaseUrlForApiFormat, guessCapability, normalizeChannelModels, ty
 import { ModelScriptEditor } from "./model-script-editor";
 import { ModelSelectModal } from "./model-select-modal";
 import { testChannelConnection } from "@/services/api/image";
+import { copyDiagnosticText, describeConnectionError, type ConnectionDiagnostic } from "@/services/api/connection-diagnostics";
 
 type ScriptTarget = { name: string; capability: ModelCapability; value: string };
 
@@ -17,7 +18,7 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
     const [selectOpen, setSelectOpen] = useState(false);
     const [scriptTarget, setScriptTarget] = useState<ScriptTarget | null>(null);
     const [testing, setTesting] = useState(false);
-    const [testedSignature, setTestedSignature] = useState("");
+    const [testError, setTestError] = useState<ConnectionDiagnostic | null>(null);
     const apiFormatOptions: Array<{ label: string; value: ApiCallFormat }> = [
         { label: "OpenAI", value: "openai" },
         { label: "Gemini", value: "gemini" },
@@ -32,14 +33,16 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
     useEffect(() => {
         if (open && channel) {
             setDraft(channel);
-            setTestedSignature("");
+            setTestError(null);
         }
     }, [open, channel]);
 
     if (!draft) return null;
 
-    const patch = (value: Partial<ModelChannel>) => setDraft((current) => (current ? { ...current, ...value } : current));
-    const signature = JSON.stringify({ apiFormat: draft.apiFormat, baseUrl: draft.baseUrl.trim(), apiKey: draft.apiKey, wireApi: draft.wireApi, requestHeaders: draft.requestHeaders });
+    const patch = (value: Partial<ModelChannel>) => {
+        setDraft((current) => (current ? { ...current, ...value } : current));
+        setTestError(null);
+    };
     const setModels = (models: ChannelModel[]) => patch({ models });
 
     const changeApiFormat = (apiFormat: ApiCallFormat) => {
@@ -59,16 +62,24 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
 
     const test = async () => {
         setTesting(true);
+        setTestError(null);
         try {
             const models = await testChannelConnection(draft);
-            setTestedSignature(signature);
             message.success(t("config.channelEditor.connectionSucceeded", { count: models.length }));
         } catch (error) {
-            setTestedSignature("");
-            message.error(error instanceof Error ? error.message : t("config.channelEditor.connectionFailed"));
+            const diagnostic = describeConnectionError(error, draft);
+            setTestError(diagnostic);
+            const copied = await copyDiagnosticText(diagnostic.clipboardText);
+            message.error(`${diagnostic.summary}${copied ? `（${t("config.channelEditor.connectionDetailsCopied")}）` : ""}`);
         } finally {
             setTesting(false);
         }
+    };
+
+    const copyTestError = async () => {
+        if (!testError) return;
+        const copied = await copyDiagnosticText(testError.clipboardText);
+        message[copied ? "success" : "error"](t(copied ? "config.channelEditor.connectionDetailsCopied" : "config.channelEditor.connectionCopyFailed"));
     };
 
     const close = () => {
@@ -77,10 +88,6 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
     };
 
     const save = () => {
-        if (signature !== testedSignature) {
-            message.warning(t("config.channelEditor.testBeforeSave"));
-            return;
-        }
         onSave({ ...draft, name: draft.name.trim() || t("config.channels.unnamed"), models: normalizeChannelModels(draft.models) });
         if (draft.apiFormat === "dashscope" || draft.apiFormat === "openai") void window.denimNative?.discardStagedNativeCredential(draft.id);
         onClose();
@@ -99,7 +106,7 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
                     <Button icon={<Wifi className="size-4" />} loading={testing} onClick={() => void test()}>
                         {t("config.channelEditor.testConnection")}
                     </Button>
-                    <Button type="primary" disabled={signature !== testedSignature} onClick={save}>
+                    <Button type="primary" onClick={save}>
                         {t("common.save")}
                     </Button>
                 </Space>
@@ -131,6 +138,23 @@ export function ChannelEditorDrawer({ open, channel, onSave, onClose }: { open: 
                     {draft.credentialConfigured && draft.apiFormat === "dashscope" ? <span className="mt-1 block text-xs text-stone-500">DashScope 密钥仅保存在桌面端加密存储中。</span> : null}
                 </label>
             </div>
+
+            {testError ? (
+                <Alert
+                    className="mt-4"
+                    type="error"
+                    showIcon
+                    message={testError.summary}
+                    description={
+                        <div className="space-y-2">
+                            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-red-50 p-2 text-xs leading-5 text-red-900 dark:bg-red-950/30 dark:text-red-100">{testError.details}</pre>
+                            <Button size="small" icon={<Clipboard className="size-3.5" />} onClick={() => void copyTestError()}>
+                                {t("config.channelEditor.copyConnectionDetails")}
+                            </Button>
+                        </div>
+                    }
+                />
+            ) : null}
 
             <div className="mt-6 mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
