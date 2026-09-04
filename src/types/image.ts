@@ -1,8 +1,1 @@
-export type ReferenceImage = {
-    id: string;
-    name: string;
-    type: string;
-    dataUrl: string;
-    url?: string;
-    storageKey?: string;
-};
+export type { ReferenceImage } from "@denim-studio/core";

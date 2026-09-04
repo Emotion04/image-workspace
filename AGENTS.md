@@ -49,6 +49,16 @@
 - Every desktop change must pass typecheck, web build, contract tests, and the Windows/macOS GitHub Actions matrix before release. Local checks are optional convenience checks; do not require a local Electron package when the same validation is delegated to CI. Signing and notarization are optional build credentials, not runtime requirements.
 - Contract tests must not invoke billable model endpoints. Use fake adapters, local fixtures, or pure Module tests; retain live provider smoke tests as explicit manual release checks.
 
+## Runtime Boundaries and Formatting
+
+- The renderer, Electron desktop shell, server API, and Vercel preview are separate runtime targets. They share domain Interfaces and behavior contracts, not native APIs, credentials, storage engines, or server entrypoints.
+- A feature is runtime-neutral when its domain Module can run without `window`, `electron`, filesystem paths, browser-only globals, or server process state. Runtime-specific work belongs behind an Adapter or named Gateway operation.
+- “Same behavior” means the same task semantics, prompt/result contracts, error categories, retry rules, and persistence intent. Local filesystem + Electron IPC, server HTTP + queue/storage, and Vercel demo mode may have different Implementations and are not expected to share every capability.
+- The server target lives under `apps/server` with its own entrypoint and dependency boundary. Do not copy page logic or add server-only packages to shared domain Modules. The server must consume the same workflow, task, Adapter, and persistence Interfaces, with contract tests covering both desktop and server Implementations.
+- Prettier is the repository formatter; it normalizes layout, quotes, commas, line endings, and other syntax presentation. It does not prove type correctness, runtime behavior, architecture, or provider compatibility. Typecheck, contract tests, integration tests, and package smoke checks cover those concerns.
+- New or modified source files must pass `npm run format:check:changed`. The repository currently has an existing formatting baseline, so do not run `npm run format` during feature work or mix a full-repository rewrite with product changes. A one-time formatting baseline may be proposed as a separate commit when the team is ready.
+- Documentation changes must update `CONTEXT.md` or the relevant `docs/` decision record when they change a provider, runtime boundary, persistence contract, packaging rule, or canonical term. Documentation guides the work; CI checks make the most important rules executable.
+
 ## Personal-Use Security and Release Policy
 
 - Denim Studio is a personal internal desktop application, not a multi-tenant enterprise service. Keep credential handling pragmatic and proportional; do not turn ordinary feature work into an enterprise threat-modeling project or make a full security migration a release blocker.

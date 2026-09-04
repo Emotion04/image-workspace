@@ -96,8 +96,9 @@
 
 - Vercel：浏览器网页预览，只执行 Vite build，不运行 Electron main，不接入模型 Key，不提供 VIAPI；真实模型调用需要部署服务器代理。
 - Electron：Windows/macOS 桌面应用，加载同一 renderer build，并运行 `electron/main.cjs`/`preload.cjs`。
-- Server：目前未实现。真正需要服务器时再渐进引入 npm workspaces：`apps/web`、`apps/desktop`、`apps/server`，以及 `packages/domain`、`packages/contracts`、`packages/providers`、`packages/storage`。不要提前复制业务代码或把服务器依赖放进共享 domain。
-- 当前根 `package.json` 同时包含 Web、Electron 和 VIAPI 依赖，Vercel 安装会偏重，但 electron-builder 的 `files` 白名单只把 `dist/**/*` 和 `electron/**/*` 放入安装包；Vercel 配置、文档和 GitHub 文件不会进入安装包。
+- Server：第一版已实现为 `apps/server`，使用 npm workspaces 中的 `packages/core` 共享任务、工作流、模型能力和 Adapter Interface。服务器自身负责 HTTP、SQLite、任务队列、本地媒体存储和 Provider Gateway；不要把 Electron imports、`window` globals 或服务器路径放进共享 core。后续只有在服务器需求继续扩大时，才拆出独立 providers/storage 包。
+- 三端“表现一致”指共享任务语义、提示词/结果契约、错误分类、重试规则和持久化意图；Electron 的本地文件与 IPC、服务器的 HTTP/队列/数据库、Vercel 的演示模式允许使用不同 Implementations。服务器必须消费共享 Interface，不能复制页面逻辑。
+- 当前根 `package.json` 同时包含 Web、Electron、VIAPI 和服务器构建依赖，Vercel 安装会偏重，但 electron-builder 的 `files` 白名单只把 `dist/**/*` 和 `electron/**/*` 放入安装包；服务器 Docker 镜像单独运行 Node 22。Vercel 配置、文档和 GitHub 文件不会进入安装包。
 - 未来 workspace 拆分的触发条件：服务器开始真实开发，或 Vercel 安装时间/依赖维护成本明显影响开发。不要为假设需求做一次性大迁移。
 
 ## Build and release
@@ -108,9 +109,15 @@
 - 正式发布：更新版本号和变更记录，push 完整修改，然后 `git tag v0.2.0`、`git push origin v0.2.0`。
 - 不把真实模型调用放进 CI。`npm run test:contracts` 使用本地 fake/fixture，无 provider 费用；真实 DashScope/image2 smoke test 是手动检查，可能消耗额度。
 
+## Engineering enforcement
+
+- Prettier 负责代码排版和语法呈现的一致性，不替代 TypeScript 类型检查、契约测试、运行时集成测试或跨平台打包检查。
+- 仓库保留既有格式基线，不在功能提交中执行全仓 `npm run format`。新增或修改的源码由 `npm run format:check:changed` 和 GitHub Actions 检查；未来如需一次性统一旧文件格式，单独提交基线变更。
+- 服务器功能已经按 runtime-neutral Gateway/Adapter Interface、服务器实现和 fixture-backed integration tests 落地；后续不能把服务器当成 Electron 的远程副本，只能继续复用 shared core contract。
+
 ## Current next step
 
-先让 GitHub Actions 完成一次当前版本的三平台基线构建，确认主要功能可用；基线通过后，做渐进式运行时/依赖边界重构，不进行一次性大爆炸迁移。重构期间保持 UI 行为不变，每个结构变化由 GitHub 验证后再继续三端并行开发。
+先让 GitHub Actions 完成当前版本的三平台基线构建，同时在测试服务器用 [`docs/SERVER-DEPLOYMENT.md`](docs/SERVER-DEPLOYMENT.md) 部署 `apps/server`。后续功能继续先写共享 core 和服务器契约，再接入 Electron/浏览器 UI，不进行一次性大爆炸迁移。
 
 ## Canonical terminology
 

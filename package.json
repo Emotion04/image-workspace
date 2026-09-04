@@ -2,6 +2,10 @@
     "name": "infinite-canvas",
     "version": "0.1.0",
     "private": true,
+    "workspaces": [
+        "apps/*",
+        "packages/*"
+    ],
     "description": "Windows-first AI product image workstation for denim e-commerce",
     "author": "Denim Studio",
     "main": "electron/main.cjs",
@@ -9,8 +13,16 @@
     "scripts": {
         "dev": "vite --host 0.0.0.0 --port 3000",
         "build": "vite build",
-        "typecheck": "tsc --noEmit",
+        "typecheck": "npm run typecheck:web && npm run typecheck:server",
+        "typecheck:web": "tsc --noEmit",
+        "typecheck:core": "tsc -p packages/core/tsconfig.json --noEmit",
+        "typecheck:server": "npm run build:core && tsc -p apps/server/tsconfig.json --noEmit",
         "start": "vite preview --host 0.0.0.0 --port 3000",
+        "build:core": "tsc -p packages/core/tsconfig.json",
+        "build:server": "npm run build:core && tsc -p apps/server/tsconfig.json",
+        "server:start": "node --experimental-sqlite --env-file-if-exists=.env.server apps/server/dist/index.js",
+        "server:dev": "npm run build:server && node --experimental-sqlite --env-file-if-exists=.env.server --watch apps/server/dist/index.js",
+        "server:prepare": "npm run build && npm run build:server",
         "electron:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:3000 && electron electron/main.cjs\"",
         "electron:build": "npm run build -- --base ./ && electron-builder --publish never",
         "electron:build:win": "npm run build -- --base ./ && electron-builder --win --x64 --publish never",
@@ -24,8 +36,10 @@
         "models:test-dashscope:ipc": "electron scripts/test-dashscope-ipc.cjs",
         "models:test-dashscope:ipc-contract": "node scripts/test-dashscope-ipc-contract.cjs",
         "test:contracts": "node --test scripts/test-credential-vault-contract.cjs scripts/test-dashscope-ipc-contract.cjs scripts/test-openai-compatible-contract.cjs scripts/test-viapi-contract.cjs",
+        "test:server": "npm run build:server && node --experimental-sqlite --test apps/server/test/server-contract.test.mjs",
         "format": "prettier --write .",
-        "format:check": "prettier --check ."
+        "format:check": "prettier --check .",
+        "format:check:changed": "node scripts/check-format-changed.cjs"
     },
     "dependencies": {
         "@alicloud/imageenhan20190930": "^3.0.0",
@@ -91,29 +105,98 @@
             "electron/**/*"
         ],
         "extraResources": [
-            { "from": "node_modules/@alicloud", "to": "node_modules/@alicloud" },
-            { "from": "node_modules/@darabonba", "to": "node_modules/@darabonba" },
-            { "from": "node_modules/@tootallnate", "to": "node_modules/@tootallnate" },
-            { "from": "node_modules/http-proxy-agent", "to": "node_modules/http-proxy-agent" },
-            { "from": "node_modules/https-proxy-agent", "to": "node_modules/https-proxy-agent" },
-            { "from": "node_modules/socks-proxy-agent", "to": "node_modules/socks-proxy-agent" },
-            { "from": "node_modules/ws", "to": "node_modules/ws" },
-            { "from": "node_modules/httpx", "to": "node_modules/httpx" },
-            { "from": "node_modules/lodash", "to": "node_modules/lodash" },
-            { "from": "node_modules/moment", "to": "node_modules/moment" },
-            { "from": "node_modules/moment-timezone", "to": "node_modules/moment-timezone" },
-            { "from": "node_modules/xml2js", "to": "node_modules/xml2js" },
-            { "from": "node_modules/ini", "to": "node_modules/ini" },
-            { "from": "node_modules/kitx", "to": "node_modules/kitx" },
-            { "from": "node_modules/sm3", "to": "node_modules/sm3" },
-            { "from": "node_modules/agent-base", "to": "node_modules/agent-base" },
-            { "from": "node_modules/debug", "to": "node_modules/debug" },
-            { "from": "node_modules/socks", "to": "node_modules/socks" },
-            { "from": "node_modules/sax", "to": "node_modules/sax" },
-            { "from": "node_modules/xmlbuilder", "to": "node_modules/xmlbuilder" },
-            { "from": "node_modules/ip-address", "to": "node_modules/ip-address" },
-            { "from": "node_modules/smart-buffer", "to": "node_modules/smart-buffer" },
-            { "from": "node_modules/ms", "to": "node_modules/ms" }
+            {
+                "from": "node_modules/@alicloud",
+                "to": "node_modules/@alicloud"
+            },
+            {
+                "from": "node_modules/@darabonba",
+                "to": "node_modules/@darabonba"
+            },
+            {
+                "from": "node_modules/@tootallnate",
+                "to": "node_modules/@tootallnate"
+            },
+            {
+                "from": "node_modules/http-proxy-agent",
+                "to": "node_modules/http-proxy-agent"
+            },
+            {
+                "from": "node_modules/https-proxy-agent",
+                "to": "node_modules/https-proxy-agent"
+            },
+            {
+                "from": "node_modules/socks-proxy-agent",
+                "to": "node_modules/socks-proxy-agent"
+            },
+            {
+                "from": "node_modules/ws",
+                "to": "node_modules/ws"
+            },
+            {
+                "from": "node_modules/httpx",
+                "to": "node_modules/httpx"
+            },
+            {
+                "from": "node_modules/lodash",
+                "to": "node_modules/lodash"
+            },
+            {
+                "from": "node_modules/moment",
+                "to": "node_modules/moment"
+            },
+            {
+                "from": "node_modules/moment-timezone",
+                "to": "node_modules/moment-timezone"
+            },
+            {
+                "from": "node_modules/xml2js",
+                "to": "node_modules/xml2js"
+            },
+            {
+                "from": "node_modules/ini",
+                "to": "node_modules/ini"
+            },
+            {
+                "from": "node_modules/kitx",
+                "to": "node_modules/kitx"
+            },
+            {
+                "from": "node_modules/sm3",
+                "to": "node_modules/sm3"
+            },
+            {
+                "from": "node_modules/agent-base",
+                "to": "node_modules/agent-base"
+            },
+            {
+                "from": "node_modules/debug",
+                "to": "node_modules/debug"
+            },
+            {
+                "from": "node_modules/socks",
+                "to": "node_modules/socks"
+            },
+            {
+                "from": "node_modules/sax",
+                "to": "node_modules/sax"
+            },
+            {
+                "from": "node_modules/xmlbuilder",
+                "to": "node_modules/xmlbuilder"
+            },
+            {
+                "from": "node_modules/ip-address",
+                "to": "node_modules/ip-address"
+            },
+            {
+                "from": "node_modules/smart-buffer",
+                "to": "node_modules/smart-buffer"
+            },
+            {
+                "from": "node_modules/ms",
+                "to": "node_modules/ms"
+            }
         ],
         "win": {
             "target": [

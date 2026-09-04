@@ -46,6 +46,7 @@ export default defineConfig({
     plugins: [react(), localPluginsManifest()],
     resolve: {
         alias: {
+            "@denim-studio/core": resolve(webDir, "packages/core/src/index.ts"),
             "@": resolve(webDir, "src"),
         },
     },

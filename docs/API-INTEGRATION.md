@@ -89,9 +89,9 @@ The repository intentionally keeps one browser-compatible renderer source and th
 | --- | --- | --- | --- |
 | Vercel/browser preview | Demo mode or a future server proxy | Never in the page bundle | UI preview and smoke checks |
 | Electron desktop | Named preload/main IPC operations | Electron `safeStorage` | Real personal-use generation and VIAPI |
-| Server (future) | The same Gateway/Adapter contract in an API process | Server environment/secret store | Multi-user web use and queued jobs |
+| Server (`apps/server`) | The same Gateway/Adapter contract in an API process | Server environment/secret store | Shared internal web use and queued jobs |
 
-Electron code is isolated under `electron/` and is not imported by Vite. A future server should be added as an `apps/server` target or a Vercel server function only when real server use starts; it should implement the existing Gateway contract rather than copy page logic. Until then, do not perform a workspace migration merely to remove development-only Electron dependencies from the root install.
+Electron code is isolated under `electron/` and is not imported by Vite. The current `apps/server` target implements the existing Gateway contract rather than copying page logic. Vercel remains a static preview and does not replace this server process.
 
 `DashScopeError` preserves the provider status, error code, request ID, and retryability. The shared workflow executor uses that classification so authentication, validation, and unsupported-operation errors are not retried, while rate limits, transient service failures, network errors, and task timeouts can be retried.
 

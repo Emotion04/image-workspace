@@ -1,0 +1,11 @@
+.git
+.github
+.vite
+data
+dist
+node_modules
+release
+apps/*/dist
+packages/*/dist
+*.log
+.env.server

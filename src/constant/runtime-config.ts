@@ -8,6 +8,11 @@
 type RuntimeConfig = {
     ANALYTICS_GA4_ID?: string; // GA4 measurement ID (G-XXXX)
     ANALYTICS_BAIDU_ID?: string; // Baidu Analytics site ID
+    // Server deployment injects this at request time through /config.js. It
+    // moves real model calls into the server task queue without changing the
+    // renderer bundle used by Electron or the Vercel preview.
+    EXECUTION_MODE?: "preview" | "server";
+    SERVER_API_BASE_URL?: string;
 };
 
 declare global {
@@ -27,3 +32,7 @@ function read(key: keyof RuntimeConfig, buildTime: string | undefined, fallback 
 
 export const ANALYTICS_GA4_ID = read("ANALYTICS_GA4_ID", import.meta.env.VITE_ANALYTICS_GA4_ID);
 export const ANALYTICS_BAIDU_ID = read("ANALYTICS_BAIDU_ID", import.meta.env.VITE_ANALYTICS_BAIDU_ID);
+
+export const EXECUTION_MODE = read("EXECUTION_MODE", import.meta.env.VITE_EXECUTION_MODE, "preview") === "server" ? "server" : "preview";
+export const SERVER_API_BASE_URL = read("SERVER_API_BASE_URL", import.meta.env.VITE_SERVER_API_BASE_URL, "/api").replace(/\/+$/, "") || "/api";
+export const isServerExecutionRuntime = () => EXECUTION_MODE === "server";

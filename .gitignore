@@ -1,5 +1,8 @@
 node_modules/
 dist/
+packages/*/dist/
+apps/*/dist/
+data/
 release/
 release-local/
 release2/
@@ -7,3 +10,4 @@ release-fast*/
 .vite/
 *.tsbuildinfo
 *.log
+.env.server

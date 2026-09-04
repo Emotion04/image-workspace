@@ -8,7 +8,9 @@ import type { ReferenceImage } from "@/types/image";
 import { executeWorkflow, type WorkflowProgress } from "@/domain/workflows/expert-workflow-executor";
 import { createImageApiAdapter } from "@/services/generation/image-api-adapter";
 import { createDemoModelAdapter } from "@/services/generation/demo-model-adapter";
+import { createServerTaskAdapter } from "@/services/server-task-client";
 import { recordImageGeneration } from "@/services/generation-history";
+import { isServerExecutionRuntime } from "@/constant/runtime-config";
 import { COMMON_WORKFLOWS, createBatchTask, readBatchTasks, saveBatchTasks, type BatchTask } from "./data";
 
 export default function BatchPage() {
@@ -18,7 +20,8 @@ export default function BatchPage() {
     const [tasks, setTasks] = useState<BatchTask[]>(readBatchTasks);
     const [presetId, setPresetId] = useState(COMMON_WORKFLOWS[0].id);
     const [paused, setPaused] = useState(false);
-    const [demoMode, setDemoMode] = useState(true);
+    const serverExecution = isServerExecutionRuntime();
+    const [demoMode, setDemoMode] = useState(() => !serverExecution);
     const activeTaskIds = useRef(new Set<string>());
     const preset = COMMON_WORKFLOWS.find((item) => item.id === presetId) || COMMON_WORKFLOWS[0];
     const config = useConfigStore((state) => state.config);
@@ -64,7 +67,9 @@ export default function BatchPage() {
         const taskPreset = COMMON_WORKFLOWS.find((item) => item.id === task.presetId || item.name === task.preset) || preset;
         const adapter = demoMode
             ? createDemoModelAdapter([{ id: task.id, url: "https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=900&q=85" }], 700)
-            : createImageApiAdapter({ ...effective, model: effective.imageModel || effective.model, imageModel: effective.imageModel || effective.model });
+            : serverExecution
+              ? createServerTaskAdapter({ taskId: taskPreset.id })
+              : createImageApiAdapter({ ...effective, model: effective.imageModel || effective.model, imageModel: effective.imageModel || effective.model });
         const execution = await executeWorkflow({
             preset: taskPreset,
             prompt: "",
@@ -77,7 +82,17 @@ export default function BatchPage() {
             onProgress: (progress) => updateTaskProgress(task.id, progress),
         });
         if (!demoMode && execution.status === "success") {
-            await recordImageGeneration({ title: `${task.sourceName} · ${taskPreset.name}`, prompt: execution.prompt, taskId: taskPreset.id, taskFamily: "common", provider: adapter.id.split(":")[0], model: effective.imageModel || effective.model, status: "success", images: execution.images, references: task.references });
+            await recordImageGeneration({
+                title: `${task.sourceName} · ${taskPreset.name}`,
+                prompt: execution.prompt,
+                taskId: taskPreset.id,
+                taskFamily: "common",
+                provider: adapter.id.split(":")[0],
+                model: effective.imageModel || effective.model,
+                status: "success",
+                images: execution.images,
+                references: task.references,
+            });
         }
         setTasks((current) =>
             current.map((item) =>
@@ -126,7 +141,7 @@ export default function BatchPage() {
                             <div className="flex items-center gap-3">
                                 <div className="flex size-10 items-center justify-center rounded-xl bg-[#f5e9dc] text-[#b96f36]">{active ? <Play className="size-4" /> : <Square className="size-4" />}</div>
                                 <div>
-                                    <div className="text-sm font-semibold">{demoMode ? "演示队列" : "真实队列"}</div>
+                                    <div className="text-sm font-semibold">{demoMode ? "演示队列" : serverExecution ? "服务器队列" : "真实队列"}</div>
                                     <div className="text-xs text-[#879299]">并发 {concurrency} · 失败自动重试 2 次</div>
                                 </div>
                             </div>

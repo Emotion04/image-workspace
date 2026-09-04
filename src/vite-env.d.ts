@@ -11,4 +11,6 @@ interface ImportMetaEnv {
     readonly VITE_ANALYTICS_GA4_ID?: string;
     // Baidu Analytics site ID
     readonly VITE_ANALYTICS_BAIDU_ID?: string;
+    readonly VITE_EXECUTION_MODE?: "preview" | "server";
+    readonly VITE_SERVER_API_BASE_URL?: string;
 }
