@@ -1,8 +1,8 @@
-# Denim Studio Project Context
+# Denim Studio 项目上下文
 
 本文件记录项目中不应反复询问用户的长期事实、术语和架构决策。它是产品与工程上下文，不是用户手册；具体工程约束以 `AGENTS.md` 为准。
 
-## Product
+## 产品
 
 - 产品名：Denim Studio，面向牛仔裤电商的 AI 生图工作站。
 - 主要用户：美工、运营。
@@ -11,13 +11,13 @@
 - 首要能力：白底图、平铺图、正反面图、细节图、模特上身图、皮牌/吊牌设计、详情页素材，以及抠图、修图、改尺寸、超分、水印/Logo 擦除等电商图像处理。
 - `任务` 是统一的用户界面术语。`智能体` 不作为这些固定功能的名称；旧的 `ExpertPreset` 只作为历史数据兼容别名，不再新增用户概念。
 
-## Foundation
+## 产品基础
 
 - 无限画布基础来自开源项目：[infinite-canvas](https://github.com/basketikun/infinite-canvas)。它已经提供无限画布、节点移动、缩放和基础交互；不要重新实现这些基础能力。
 - 画布是可选工作区。简单的单图处理可以直接从工作台开始，不要求先创建项目或 SKU。
 - 工作台当前按三类任务组织：`常用功能`、`阿里`、`自由生图`。供应商是实现细节，不额外创建一套页面级分类。
 
-## User Decisions
+## 已确认的产品决策
 
 - 提示词库和任务是两种不同的东西：提示词是可复用的文字指令；任务是带输入策略、阶段、输出默认值和校验规则的可执行配方。
 - 提示词收藏独立保存，不混入“我的资产”的文本记录。资产中的文本必须明确角色 `prompt` 或 `note`。
@@ -27,7 +27,7 @@
 - 演示模式与真实模型调用隔离；演示模式不得消耗 Key，也不得写入真实资产。
 - 设置中配置模型渠道和 Key。个人内部使用，安全策略保持务实：真实 Key 不得硬编码、提交到仓库、放进 GitHub/Vercel、日志、fixture、截图或构建产物；不为此引入企业级威胁建模阻塞普通功能开发。
 
-## Providers and API
+## 供应商与 API
 
 实现细节和本地测试命令集中记录在 [`docs/API-INTEGRATION.md`](docs/API-INTEGRATION.md)；本节只记录长期决策、供应商边界和用户提供的资料入口。
 
@@ -54,14 +54,14 @@
 - DashScope 图像和视觉请求在 Electron 中经 `preload.cjs`/`main.cjs` IPC 执行；主进程持有凭据，renderer 只知道是否已配置。异步任务轮询、取消、超时、错误分类和结果规范化属于 transport。
 - 预置模型包括 `qwen-image-3.0-pro`、`qwen-image-3.0`、`wan2.7-image-pro`、`wan2.7-image`，视觉理解包括 `qwen3-vl-flash`、`qwen3-vl-plus`、`qwen-vl-max`、`qwen-vl-plus`。实际可用性以渠道模型目录和供应商响应为准。
 
-### OpenAI-compatible image2 relay
+### OpenAI-compatible image2 中转站
 
 - `Images API`（`/images/generations`、`/images/edits`）和 `Responses image_generation`（`/responses`）都是图像调用协议选项，不是两个用户功能。
 - 工作台模型渠道可以选择 `Images API` 或 `Responses image_generation`；配置字段为 `wireApi`。
 - 用户提供的 image2 中转信息：base URL `https://yundu.lol`，模型名 `gpt-5.6-sol`，Responses 协议使用 `image_generation` tool；真实 Key 只写入本机设置，不写入本文件。
 - `/images/generations` 用于文生图；`/images/edits` 用于带参考图的编辑/图生图。具体能力由中转站兼容程度决定，失败时显示供应商错误，不在页面复制协议分支。
 
-### Alibaba VIAPI
+### 阿里云视觉智能平台（VIAPI）
 
 用户提供并允许探索的资料：
 
@@ -79,7 +79,7 @@
 - 当前未接入阿里云 OSS。单图同步处理优先使用 SDK 流式/本地输入；视频、异步长任务和长期结果保存再评估 OSS。
 - VIAPI 是能力型平台，不能当成通用生图模型；它在用户界面作为“阿里”任务分类，模型配置应注明服务于对应内置能力。
 
-## Architecture
+## 架构
 
 - Renderer 负责 React UI、画布交互、提示词组合、任务语义、预览和浏览器本地存储。
 - Electron main/preload 负责原生窗口能力、文件选择、凭据、IPC 和需要授权的 provider transport。
@@ -90,7 +90,7 @@
 - `src/components/ui/motion/` 是统一的交互反馈层。`motionTokens` 和根级 `MotionConfig` 定义时长、缓动与降动效行为；设置、任务、历史和生图流程应复用语义化反馈组件，不在页面内重复实现动画。
 - Provider transport 保持在 `src/services/api/`；桌面端已经通过具名 Model Gateway 操作承载 OpenAI-compatible 的 `image.generate`、`image.edit`、`responses.image`、`models.list`，DashScope/VIAPI 继续使用各自的 typed transport。后续补齐 `vision.analyze` 和流式文本迁移，不能做任意 URL/Header 的通用 IPC 隧道。
 
-## Runtime and deployment
+## 运行环境与部署
 
 当前先保持单仓库、单 renderer source：
 
@@ -101,7 +101,7 @@
 - 当前根 `package.json` 同时包含 Web、Electron、VIAPI 和服务器构建依赖，Vercel 安装会偏重，但 electron-builder 的 `files` 白名单只把 `dist/**/*` 和 `electron/**/*` 放入安装包；服务器 Docker 镜像单独运行 Node 22。Vercel 配置、文档和 GitHub 文件不会进入安装包。
 - 未来 workspace 拆分的触发条件：服务器开始真实开发，或 Vercel 安装时间/依赖维护成本明显影响开发。不要为假设需求做一次性大迁移。
 
-## Build and release
+## 构建与发布
 
 - `.github/workflows/quality.yml`：Pull Request 或手动触发，运行 typecheck、无费用 contract tests 和网页 build。
 - `.github/workflows/build-desktop.yml`：推送 `main`/`master`、手动触发或推送 `v*` 标签时运行 Windows x64、macOS Intel、macOS arm64 矩阵；普通分支构建只上传测试 artifact，只有 `v*` 标签创建正式 GitHub Release。
@@ -109,23 +109,23 @@
 - 正式发布：更新版本号和变更记录，push 完整修改，然后 `git tag v0.2.0`、`git push origin v0.2.0`。
 - 不把真实模型调用放进 CI。`npm run test:contracts` 使用本地 fake/fixture，无 provider 费用；真实 DashScope/image2 smoke test 是手动检查，可能消耗额度。
 
-## Engineering enforcement
+## 工程约束执行
 
 - Prettier 负责代码排版和语法呈现的一致性，不替代 TypeScript 类型检查、契约测试、运行时集成测试或跨平台打包检查。
 - 仓库保留既有格式基线，不在功能提交中执行全仓 `npm run format`。新增或修改的源码由 `npm run format:check:changed` 和 GitHub Actions 检查；未来如需一次性统一旧文件格式，单独提交基线变更。
 - 服务器功能已经按 runtime-neutral Gateway/Adapter Interface、服务器实现和 fixture-backed integration tests 落地；后续不能把服务器当成 Electron 的远程副本，只能继续复用 shared core contract。
 
-## Current next step
+## 当前下一步
 
-先让 GitHub Actions 完成当前版本的三平台基线构建，同时在测试服务器用 [`docs/SERVER-DEPLOYMENT.md`](docs/SERVER-DEPLOYMENT.md) 部署 `apps/server`。后续功能继续先写共享 core 和服务器契约，再接入 Electron/浏览器 UI，不进行一次性大爆炸迁移。
+先在目标服务器按 [`docs/SERVER-DEPLOYMENT.md`](docs/SERVER-DEPLOYMENT.md) 完成 Node 直接运行验收，再在同一台机器上并行验证 Docker；同时让 GitHub Actions 持续完成三平台桌面基线构建。后续功能先写共享 core 和服务器契约，再接入 Electron/浏览器 UI，不进行一次性大爆炸迁移。
 
-## Canonical terminology
+## 统一术语
 
-| Concept | Canonical term | Notes |
-| --- | --- | --- |
-| User-facing reusable operation | 任务 | Includes common, Alibaba, and free-generation families |
-| Reusable text instruction | 提示词 / prompt | Favorites are separate from assets |
-| Generated output before explicit save | 历史记录 | Local-first and cleanup-safe |
-| Durable saved media/content | 我的资产 | Explicit save/import/upload |
-| Provider implementation | Adapter | Hidden behind `ModelAdapter`/Gateway Interface |
-| Desktop native execution | Electron main process + IPC | Renderer remains browser-compatible |
+| 概念                     | 统一术语              | 说明                                 |
+| ------------------------ | --------------------- | ------------------------------------ |
+| 面向用户的可复用操作     | 任务                  | 包含常用、阿里和自由生图             |
+| 可复用的文字指令         | 提示词 / prompt       | 收藏独立于资产保存                   |
+| 用户明确保存前的生成结果 | 历史记录              | 先在本地保存，清理时保护资产引用     |
+| 持久保存的媒体和内容     | 我的资产              | 通过保存、导入或上传进入             |
+| 供应商实现               | Adapter               | 隐藏在 ModelAdapter/Gateway 接口之后 |
+| 桌面端原生执行           | Electron 主进程 + IPC | Renderer 保持浏览器兼容              |

@@ -1,118 +1,144 @@
-# Denim Studio 打包流程
+# 桌面版打包与发布
 
-## 快速结论
+本文说明 Windows/macOS 桌面包如何生成、在哪里下载，以及遇到构建错误时先查什么。日常开发不要求每次本地打包；完成一轮功能后推送 GitHub，由 Actions 做跨平台构建。
 
-- 日常 Windows 打包：`npm run electron:build:win`
-- macOS Intel：`npm run electron:build:mac:x64`
-- macOS Apple Silicon：`npm run electron:build:mac:arm64`
-- Windows/macOS 全平台：手动运行 `.github/workflows/build-desktop.yml`，或推送 `v*` 版本标签自动运行
+## 产物和运行目标
 
-## 为什么第一次慢
+| 目标                | 产物                         | 说明                     |
+| ------------------- | ---------------------------- | ------------------------ |
+| Windows x64         | NSIS 安装版、portable 绿色版 | 可交给同事安装或直接运行 |
+| macOS Intel         | DMG、ZIP                     | 在 Intel Mac 上使用      |
+| macOS Apple Silicon | DMG、ZIP                     | 在 M 系列 Mac 上使用     |
 
-第一次运行会下载 Electron、NSIS 和 portable 打包工具，后续会复用本机或 GitHub runner 的缓存。
+macOS 包不能在 Windows 本机生成；Windows 包、macOS 两种架构和运行时结构由 GitHub Actions 矩阵分别构建。未签名的 macOS 包首次打开时，在 Finder 中右键选择“打开”；正式公开分发再配置签名和公证。
 
-主进程现在包含阿里云视觉 SDK，不能排除运行时依赖。`package.json` 的 `build.extraResources` 只复制 SDK 及其传递依赖到 `resources/node_modules`，`scripts/electron-before-build.cjs` 返回 `false` 让 electron-builder 跳过完整开发依赖树扫描。`electron/viapi.cjs` 在开发环境读取项目依赖，在打包环境读取 `resources/node_modules`。
+## 本地 Windows 打包
 
-## 本地 Windows
+完整安装依赖并检查：
 
 ```powershell
 npm ci --legacy-peer-deps
 npm run typecheck
+```
+
+生成 Windows 安装版和绿色版：
+
+```powershell
 npm run electron:build:win
 ```
 
-### 加速本地调试
+产物在 release/：
 
-不需要每次都生成安装包。最快的桌面回归方式是在新终端执行：
+- Denim-Studio-<版本>-x64-setup.exe：NSIS 安装版；
+- Denim-Studio-<版本>-x64-portable.exe：绿色版；
+- \*.blockmap：增量更新相关文件。
+
+### 加速本地验证
+
+不需要安装包时，使用解包目录构建：
 
 ```powershell
-# 已经安装过依赖时不要重复 npm ci
 npm run build -- --base ./
 npx electron-builder --win --x64 --dir --publish never
 node scripts/test-packaged-runtime.cjs release/win-unpacked/resources
 ```
 
-`--dir` 只生成 `release/win-unpacked/`，适合启动并验证 Electron 运行时；需要给别人安装时再执行 `npm run electron:build:win` 生成 NSIS 和 portable。Electron、NSIS 和 portable 工具会使用本机缓存，通常不必清理 `release/` 或重新下载。关闭正在运行的桌面程序后再构建，避免 Windows 文件锁；日常完整修改仍可直接 push，交给 GitHub Actions 三平台矩阵构建。
+--dir 只生成 release/win-unpacked/，适合验证 Electron 主进程、阿里云 SDK 和页面能否启动。安装版/绿色版留到准备交付时再生成。Electron、NSIS 和 portable 工具会使用本机缓存，通常无需删除缓存或重复下载。
 
-产物位于 `release/`：
+构建前关闭 Vite、Electron 和已经打开的 Denim Studio，避免 Windows 文件锁。
 
-- `Denim-Studio-<version>-x64-setup.exe`：NSIS 安装版
-- `Denim-Studio-<version>-x64-portable.exe`：绿色版
-- `*.blockmap`：增量更新所需文件
+## GitHub Actions（推荐日常方式）
 
-打包脚本已经包含 `npm run build -- --base ./`，桌面端必须使用相对资源路径。
+工作流文件是 .github/workflows/build-desktop.yml：
 
-## macOS
+- 推送 main 或 master：构建 Windows、macOS Intel、macOS arm64，并上传测试 artifact；
+- 手动运行 workflow_dispatch：按需重新构建；
+- 推送 v\* 标签：在同一矩阵基础上创建正式 GitHub Release；
+- 普通分支构建不会创建 Release，因此不会产生大量正式版本；
+- quality.yml 负责较轻的类型检查、契约测试和网页构建，避免与桌面矩阵重复打包。
 
-Windows 不负责生成正式 macOS DMG。请在真实 macOS 或 GitHub Actions 上执行：
+日常发布流程：
+
+1. 完成功能，确认没有把 Key 放进代码、日志、截图或配置；
+2. 推送完整修改，等待 Actions 的三平台构建；
+3. 从 Actions 的 Artifacts 下载测试包，或检查 Release 页面；
+4. 重大更新时同步版本号、VERSION 和 CHANGELOG.md；
+5. 创建并推送标签，例如：
 
 ```bash
-npm ci --legacy-peer-deps
-npm run typecheck
-npm run electron:build:mac:x64       # Intel
-npm run electron:build:mac:arm64    # Apple Silicon
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
-未签名应用首次打开时，在 Finder 中右键选择“打开”。CI 对未签名构建不会设置空的签名环境变量，而是显式关闭自动签名发现；不要把空的 `CSC_LINK` 传给 electron-builder，否则空路径可能被解析为工作目录并导致“不是文件”错误。正式分发需要在 macOS runner 配置：
+如果当前 commit 已经构建成功但没有 Release，可以直接下载 artifact 手动上传到 GitHub Releases；推送标签则会重新构建一套可复现的正式包。
 
-- `CSC_LINK`
-- `CSC_KEY_PASSWORD`
-- `APPLE_ID`
-- `APPLE_APP_SPECIFIC_PASSWORD`
-- `APPLE_TEAM_ID`
+## 打包时为什么会包含额外依赖
 
-## GitHub Actions
+Electron-builder 只把 dist/**/\* 和 electron/**/\* 放进应用主体。主进程需要的阿里云 SDK 及其运行时传递依赖通过 build.extraResources 显式复制到 resources/node_modules，避免开发环境的整个 node_modules 被塞进安装包。
 
-`.github/workflows/build-desktop.yml` 的矩阵包括：
+如果以后新增主进程依赖：
 
-- Windows x64：`windows-latest`
-- macOS Intel：`macos-15-intel`
-- macOS arm64：`macos-15`
+1. 检查它是否需要在打包后运行；
+2. 把它及必要的传递依赖加入 extraResources；
+3. 更新打包后的模块加载路径；
+4. 在 Windows/macOS Actions 中验证“应用能启动并能解析依赖”。
 
-`build-desktop.yml` 的每个 runner 都会执行依赖安装（含阿里 SDK）、类型检查、无费用契约测试、桌面生产构建、产物结构校验、实际加载阿里 SDK 及 artifact 上传。推送 `main`/`master` 会自动编译三平台测试包并上传 artifact；`quality.yml` 只在 Pull Request 做轻量检查，避免重复构建。`workflow_dispatch` 用于手动验证，推送 `v*` 标签会在同一矩阵基础上自动创建 GitHub Release。
-
-macOS 解包目录由 electron-builder 按默认架构决定：x64 通常是 `release/mac`，arm64 通常是 `release/mac-arm64`。CI 不依赖固定目录，而是自动寻找 `.app` 并用 `file` 校验二进制架构；这能避免只修改功能或升级 electron-builder 后出现“构建成功但验证失败”的假故障。
-
-建议发布步骤：
-
-1. 更新 `package.json` 的 `version`、`VERSION` 和 `CHANGELOG.md`，保持版本一致。
-2. 提交并推送到 GitHub；无需等待本地 Electron 编译，Actions 会自动编译并校验测试包。
-3. 如果 Actions 报错，根据对应 runner 的日志修改后再次推送。
-4. 重大更新时创建并推送版本标签，例如 `git tag v0.16.1; git push origin v0.16.1`，由 Actions 自动打包并发布。
-5. 在 Actions 和 Release 页面检查三平台产物。
-
-若当前 `main` 构建已经完成但尚未创建 Release，有两个选择：从该 workflow run 的 Artifacts 下载文件，在 GitHub 的 Releases 页面手动创建版本并上传；或者在对应 commit 创建 `v*` 标签。后者会重新构建三平台，然后自动生成可复现的 Release，适合作为正式发布方式。
+不要为了省体积再次排除主进程运行时依赖。过去出现的 @tootallnate/once 缺失，就是运行时依赖没有进入包内。
 
 ## 常见问题
 
-### Windows `EPERM` 文件锁
+### Windows EPERM: operation not permitted, rename ...win-unpacked.tmp...
 
-通常是正在运行的 Vite/Electron、杀毒软件或旧的 `release/win-unpacked.tmp` 占用文件。
+通常是正在运行的应用、Vite、杀毒软件或旧临时目录占用文件：
 
-1. 关闭 `npm run dev`、`npm run electron:dev` 和已打开的桌面程序。
-2. 不要在 Vite 运行时执行 `npm ci`；如果 `lightningcss*.node` 被锁，先停止 Vite，再执行 `npm ci --legacy-peer-deps`。
-3. 只清理明确的打包临时目录后重试：`release/win-unpacked.tmp`。
-4. 仍失败时直接使用 GitHub Actions；全新 runner 不会继承本机锁文件。
+1. 关闭 Denim Studio、npm run dev 和 npm run electron:dev；
+2. 确认没有残留的 Denim Studio.exe 进程；
+3. 只删除明确的 release/win-unpacked.tmp 后重试；
+4. 仍失败时推送 GitHub，让全新 runner 构建。
 
-### 构建后页面空白
+### macOS 报“不是文件”或签名相关错误
 
-确认打包命令包含 `--base ./`，并确认桌面端使用 Hash 路由。不要改回绝对资源路径 `/assets/...`。
+不要把空的 CSC_LINK、CSC_KEY_PASSWORD 传给 electron-builder。未配置签名时应关闭自动签名发现；正式签名需要在 GitHub Secrets 配置：
 
-### 为什么本地没有 macOS 包
+- CSC_LINK
+- CSC_KEY_PASSWORD
+- APPLE_ID
+- APPLE_APP_SPECIFIC_PASSWORD
+- APPLE_TEAM_ID
 
-Electron-builder 的 macOS DMG、签名和公证必须在 macOS 环境完成。Windows 只能验证 Windows 包；跨平台验证交给 GitHub Actions 矩阵。
+### macOS 构建成功但校验找不到应用
 
-## 发布前检查
+不同架构的解包目录可能是 release/mac 或 release/mac-arm64。CI 应查找实际的 .app 并用 file 检查二进制架构，不要把某一个目录名写死。
 
-```bash
-npm ci --legacy-peer-deps
-npm run typecheck
+### 打包后页面空白
+
+确认构建使用相对资源路径：
+
+```powershell
 npm run build -- --base ./
 ```
 
-然后至少检查：
+同时保持桌面端的 Hash 路由；不要改回 /assets/... 这类绝对路径。
 
-- Windows 安装版能启动并进入工作台。
-- Windows portable 能启动并读取配置。
-- macOS 两种架构的 `.app` 内存在 `Contents/MacOS/Denim Studio` 和 `Contents/Resources/app.asar`，且二进制架构与目标一致。
-- 真实模式的 Key 只通过设置写入，不出现在构建日志和仓库文件中。
+### 为什么本地没有 macOS 包
+
+macOS DMG、签名和公证必须在 macOS 环境完成。Windows 只能构建 Windows 包，跨平台包交给 GitHub Actions。
+
+## 发布前最小检查
+
+```powershell
+npm ci --legacy-peer-deps
+npm run typecheck
+npm run test:contracts
+npm run test:server
+npm run build -- --base ./
+```
+
+桌面 CI 还会检查：
+
+- Windows/macOS 应用目录中存在可启动二进制和 Contents/Resources/app.asar；
+- 目标架构与 runner 一致；
+- 阿里云 SDK 等主进程运行时依赖可解析；
+- 测试不需要真实模型 Key，也不会产生供应商费用。
+
+真实模型 smoke test 是发布后的手动检查，可能消耗额度。桌面包和服务器部署的边界见 SERVER-DEPLOYMENT.md。

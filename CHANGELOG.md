@@ -1,4 +1,6 @@
-# CHANGELOG
+# 更新记录（CHANGELOG）
+
+> 本文件只记录版本变化，不是当前架构或部署说明。当前状态请看 [`docs/README.md`](docs/README.md) 和 [`CONTEXT.md`](CONTEXT.md)。
 
 ## Unreleased
 

@@ -1,100 +1,145 @@
-# API Integration
+# 模型与视觉 API 接入说明
 
-Denim Studio keeps provider-specific HTTP details behind the existing `ModelAdapter` and workflow executor. The workbench and batch pages do not call a provider API directly.
+本文说明 Denim Studio 如何接入图像模型、视觉理解模型和阿里云视觉智能平台（VIAPI）。它面向开发和排错，不是供应商完整 API 手册；具体参数以供应商当前文档和代码中的 Adapter 为准。
+
+## 先记住三条
+
+1. 页面只描述“要做什么”，不直接拼供应商 URL、请求头或重试逻辑。
+2. `ModelAdapter` 是统一接口；协议差异、模型限制、轮询、取消、错误分类和结果下载都留在 Adapter/transport 内。
+3. 真实 Key 只放 Electron 主进程或服务器环境。浏览器/Vercel 预览不保存也不发送真实 Key。
 
 ## DashScope / 通义
 
-Implementation references: [image model selection](https://platform.qianwenai.com/docs/developer-guides/getting-started/image-models), [DashScope model list](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/list-models), [Qwen image editing API](https://platform.qianwenai.com/docs/api-reference/image-generation/qwen-image-editing), [Wan image generation/editing API](https://platform.qianwenai.com/docs/api-reference/image-generation/wan27-image-gen-edit/create-task), and [vision understanding](https://platform.qianwenai.com/docs/developer-guides/multimodal/vision).
+### 当前支持的配置
 
-The settings panel contains a preconfigured `DashScope / 通义` channel. Enter the API key in that channel and choose one of the bundled models:
+设置页的 `DashScope / 通义` 渠道可以选择下列内置模型，也可以通过模型目录发现供应商新模型：
 
-- `qwen-image-3.0-pro` / `qwen-image-3.0`: text-to-image and image editing.
-- `wan2.7-image-pro` / `wan2.7-image`: multi-reference image generation and editing.
-- `qwen3-vl-flash` / `qwen3-vl-plus` / `qwen-vl-max` / `qwen-vl-plus`: visual understanding and automatic prompt drafting.
+- 图像生成/编辑：`qwen-image-3.0-pro`、`qwen-image-3.0`、`wan2.7-image-pro`、`wan2.7-image`。
+- 视觉理解和自动提示词：`qwen3-vl-flash`、`qwen3-vl-plus`、`qwen-vl-max`、`qwen-vl-plus`。
 
-The model selector can query DashScope `GET /api/v1/models` twice with `capabilities=IG` and `capabilities=VU` (plus `supports=inference`) and accepts the returned image and visual-understanding model IDs. The catalog metadata is registered in the shared capability Module, so a newly released image model can be selected before a code release adds a hand-written profile. Model Studio's model-list response includes input/output modalities and feature metadata; it still does not describe every image-specific limit, so confirmed profiles remain conservative and provider errors remain authoritative.
+模型目录请求使用 DashScope 的 `/api/v1/models`，分别查询图像生成和视觉理解能力。目录信息用于补充选择列表，不能替代代码中已经确认的模型限制；未知模型仍允许通过 `providerParameters` 透传，避免新模型必须等待前端发布才能试用。
 
-In the packaged Electron app, the DashScope transport sends the request body through `preload.cjs` to `main.cjs`; the main process reads the encrypted channel credential and performs the network request. A direct browser/Vite page cannot call the official DashScope domain because its model catalog and image routes do not provide the required CORS response; the renderer now returns a clear `BROWSER_RUNTIME_UNSUPPORTED` diagnostic instead of issuing repeated requests. Browser preview can use a CORS-enabled server proxy or demo mode. OpenAI-compatible image and model-catalog operations use the same named IPC seam; text/vision streaming remains a compatibility path until a streaming gateway is added.
+参考资料：
 
-Use `npm run dev` for a browser-only UI preview. Use `npm run electron:dev` when testing a real local DashScope or OpenAI-compatible channel; the window still loads the Vite page, but provider calls go through the Electron main process. A Vercel deployment behaves like the browser preview and requires a server-side proxy before real model calls are enabled.
+- [开发者指南](https://platform.qianwenai.com/docs/developer-guides)
+- [图像模型选择](https://platform.qianwenai.com/docs/developer-guides/getting-started/image-models)
+- [视觉理解](https://platform.qianwenai.com/docs/developer-guides/multimodal/vision)
+- [文生图](https://platform.qianwenai.com/docs/developer-guides/image-generation/text-to-image)
+- [图像编辑](https://platform.qianwenai.com/docs/developer-guides/image-generation/image-editing)
+- [Wan 图像生成/编辑](https://platform.qianwenai.com/docs/developer-guides/image-generation/wan-image-editing)
 
-The native request path is asynchronous (`ipcRenderer.invoke` / `ipcMain.handle` plus `fetch` and `AbortController`). Waiting for the provider does not block Electron's event loop. Keep CPU-heavy image encoding, decoding, composition, and preview work in the renderer or a Worker; do not move those operations into the main process merely to isolate credentials. Large data URLs are copied across the IPC structured-clone seam, so the current implementation intentionally keeps the reference-image count and size bounded by the existing image workflow.
+### 调用位置
 
-Image generation and editing use the native DashScope endpoint:
+- Electron：渲染进程把已经整理好的请求意图交给 `preload.cjs`/`main.cjs` 的具名 IPC 操作；主进程从凭据库取 Key，再使用原生 HTTP transport 请求 DashScope。
+- 服务器：`apps/server` 的 Provider Gateway 调用同一套任务和 Adapter 契约，Key 来自服务器环境变量。
+- 浏览器/Vercel：官方域名和多数中转站不保证 CORS，预览默认返回明确的“不支持浏览器直连”诊断；需要真实模型时，部署服务器并让浏览器提交服务器任务。
 
-`/api/v1/services/aigc/multimodal-generation/generation`
+HTTP 是当前 DashScope 的标准实现，SDK 不是硬依赖。这样新模型或新参数出现时，可以先通过 HTTP 透传；未来若 SDK 提供可靠的轮询/流式能力，可以新增 SDK Adapter，但必须保留 HTTP fallback，页面和批量任务无需改变。
 
-The adapter sends `input.messages[].content[]` entries containing `text` and `image`, validates model-specific reference/output limits, and normalizes the provider response to `ModelImage[]`. DashScope image URLs expire after 24 hours, so the persistence layer immediately copies successful results into the local image store when a workflow saves them.
+### 图像请求和任务状态
 
-Vision analysis uses the same native transport and turns uploaded local images into data URLs before sending them. This supports the “upload an image and let the model draft the prompt” workflow without exposing a second provider implementation to the UI.
+图像生成/编辑使用 DashScope 图像接口，参考图以消息内容中的 `image` 传递，结果统一成 `ModelImage[]`。默认走同步模式；需要长时间执行时设置 `mode: "async"`，由 transport 负责：
 
-The transport keeps a single capability registry in `src/services/api/dashscope-capabilities.ts`. It owns known model operations, reference/output limits, supported request modes, and conservative default parameters. An unknown model is intentionally permissive: the provider can receive model-specific options through `providerParameters` instead of the app rejecting a newly released model before it reaches the API.
+- 提交异步任务并轮询 `/api/v1/tasks/{task_id}`；
+- 响应 `SUCCEEDED`、`FAILED`、`CANCELED` 和未知状态；
+- 处理超时、取消和可重试错误；
+- 成功后立即下载临时图片地址，因为供应商返回的 URL 可能过期。
 
-The shared `ModelAdapter`/workflow contract carries `requestMode` and `providerParameters`. This means a later model-specific control (for example `enable_sequential`, `thinking_mode`, `bbox_list`, or a newly documented parameter) can be added at the workflow/settings layer without teaching every page how DashScope works. Reserved controls such as output count and size remain owned by the transport so a free-form option cannot bypass the app's safety limits.
+调用者不应自行轮询 `/tasks`，也不应在页面里判断供应商错误码。
 
-Image requests default to the synchronous endpoint. Callers that need a long-running task can select `mode: "async"`; the transport switches to the asynchronous image endpoint, sends `X-DashScope-Async: enable`, polls `/api/v1/tasks/{task_id}`, best-effort cancels a pending provider task when the user aborts, supports cancellation/timeouts, and normalizes `SUCCEEDED`, `FAILED`, `CANCELED`, and `UNKNOWN` states. DashScope URLs are copied into local storage immediately after a successful workflow because they expire.
+### 视觉理解
 
-## OpenAI-compatible providers
+视觉模型可以读取用户上传图片并自动草拟提示词，再交给图像模型生成。Electron 桌面路径已经复用同一 native transport；服务器首版先完成任务提交和生图/图像处理，视觉自动分析作为后续服务器任务能力接入，不在浏览器端偷偷直连供应商。
 
-The image2 relay is configured as an OpenAI-compatible channel. The workbench can select either wire protocol without creating a second user-facing feature:
+## OpenAI-compatible 与 image2
 
-- `Images API`: `POST /v1/images/generations` for text-to-image; `POST /v1/images/edits` when references or a mask are present.
-- `Responses image_generation`: `POST /v1/responses` with an `image_generation` tool. The adapter makes one call per requested output and normalizes the returned image data.
+image2 中转站属于 OpenAI-compatible 渠道。工作台选择的是“协议”，不是第二个用户功能：
 
-In the packaged Electron app, `models.list`, `image.generate`, `image.edit`, and `responses.image` go through the named `ai:openai-request` IPC operation. The main process resolves the channel credential from the vault, validates the operation and endpoint, performs the request with Node `fetch`, and returns only the provider response. This bypasses the CORS failure seen when a Vite page calls a relay such as `https://yundu.lol` directly. The renderer fallback remains for browser-compatible providers and local development, but a Vercel preview must be treated as demo/no-model mode unless a server proxy is deployed.
+| 协议选项                     | 用途                                      | 请求路径                                     |
+| ---------------------------- | ----------------------------------------- | -------------------------------------------- |
+| `Images API`                 | 无参考图时文生图；有参考图时图像编辑      | `/v1/images/generations`、`/v1/images/edits` |
+| `Responses image_generation` | 使用 Responses 的 `image_generation` tool | `/v1/responses`                              |
 
-The channel editor's `Test connection` action is optional and calls `GET /v1/models`; `Save` remains available even when a user chooses not to test. A draft key is staged only in the Electron main-process heap, never included in a model IPC request. It remains available solely for provider model discovery while the editor is open, is discarded on failure or close, and becomes durable only after `Save`. DashScope uses the analogous `/api/v1/models` catalog test. Failed tests show a structured diagnostic (runtime, safe endpoint, status, provider code, request ID, and response excerpt when available) and copy it to the clipboard automatically without including credentials. Native provider IPC uses an explicit `{ requestId, status, data }` result envelope for transport failures so Electron Error serialization cannot discard the diagnostic metadata.
+当前适配器会根据是否存在参考图选择 `generations` 或 `edits`；用户不需要手动判断。中转站兼容程度、模型名和可用参数仍以实际响应为准。
 
-## Secret handling
+在 Electron 中，`models.list`、`image.generate`、`image.edit` 和 `responses.image` 走 `ai:openai-request` 具名 IPC 操作。主进程同时绑定渠道、基础地址、凭据和允许的操作，不能演变成任意 URL/任意请求头的通用隧道。这样可以绕过浏览器调用中转站时常见的 CORS 错误。
 
-This is a personal-use local desktop application, so credential handling stays proportional to that scope. Never hardcode or commit a real API key, place it in fixtures, logs, screenshots, build artifacts, or GitHub Actions configuration, and never print it in diagnostics. Desktop builds persist channel keys through Electron `safeStorage`; the renderer persistence layer stores only redacted DashScope records, while OpenAI-compatible channels remain in the existing compatibility store until their text/streaming paths migrate. OpenAI-compatible image and model operations still resolve credentials in the Electron main process, so the packaged image path does not expose the key through request IPC. The direct OpenAI/Gemini text and plugin paths remain compatibility transports and will migrate to typed main-process streaming adapters incrementally.
+## 阿里云视觉智能开放平台（VIAPI）
 
-For local development, write a key without putting it in the repository or Vite bundle:
+VIAPI 是“图像能力平台”，不是通用生图模型。用户界面把它放在“阿里”任务分类中，当前已接入：
+
+- 服饰分割、商品分割、人体分割；
+- 智能裁剪、超分辨率；
+- 水印/Logo 擦除。
+
+Electron 由主进程使用阿里云 Node SDK，并通过 IPC 调用；服务器由 `apps/server` 的 VIAPI Adapter 调用。浏览器预览不保存长期 AccessKey，也不提供 VIAPI 直调。
+
+输入可以通过 SDK 流式传递本地图片，因此单张同步处理不强制依赖 OSS。视频、长时间异步任务和长期结果保存需要时，再评估 OSS 或其他对象存储。能力清单、Action 对照和官方入口见：
+
+- [`调研_视觉智能开放平台_能力清单.md`](调研_视觉智能开放平台_能力清单.md)
+- [`调研_阿里云视觉智能平台_Electron接入指南.md`](调研_阿里云视觉智能平台_Electron接入指南.md)
+- [VIAPI 官方帮助](https://help.aliyun.com/zh/viapi)
+
+两份调研文件记录候选能力和供应商资料；是否进入产品，以任务注册表和 Adapter 的当前代码为准。
+
+## Key、测试和错误诊断
+
+### 保存和测试
+
+设置页的“测试连接”是可选操作，不是保存前置条件：
+
+- 测试会调用模型目录接口，不会因为点击测试就生成图片；
+- 测试失败时保留运行环境、协议、脱敏端点、HTTP 状态、供应商错误码、Request ID 和安全的响应摘要；
+- 诊断会自动复制到剪贴板，摘要中不包含 Key；
+- 用户仍然可以直接保存配置，稍后再测试。
+
+### 本地凭据命令
+
+不要把 Key 写进仓库或 Vite 环境变量。桌面本地可以临时设置环境变量，再写入 Electron 用户数据目录的加密凭据库：
 
 ```powershell
-$env:DASHSCOPE_API_KEY = "<your-key>"
+$env:DASHSCOPE_API_KEY = "<你的 Key>"
 npm run secrets:write-dashscope
 Remove-Item Env:DASHSCOPE_API_KEY
 ```
 
-The helper merges the key into the `dashscope` channel and stores it in the Electron user-data directory as an encrypted `denim-studio_ai-secrets.secret` file. The exact directory is platform-specific and is printed by the command. Do not commit the environment variable, command output, or secret file.
+具体保存目录由 Electron 决定，命令会打印路径。输出和凭据文件都不要提交。
 
-Run a live smoke test using the encrypted local credential. The default command calls `qwen3-vl-flash` and makes one billable `wan2.7-image` request; use `models:test-dashscope:no-image` when image quota is unavailable:
+### 无费用和真实测试
+
+契约测试只使用 fake Adapter 或本地 fixture，不请求供应商：
 
 ```powershell
-npm run models:test-dashscope
-npm run models:test-dashscope:no-image
-npm run models:test-dashscope:catalog
-npm run models:test-dashscope:ipc
-npm run models:test-dashscope:ipc-contract
+npm run test:contracts
+npm run test:server
 ```
 
-`models:test-dashscope:catalog` checks the official model catalog without generating an image. `models:test-dashscope:ipc` checks the packaged-shell transport with a vision request. `models:test-dashscope:ipc-contract` is local-only and checks the IPC path/method allowlist. The default smoke test also makes one billable `wan2.7-image` request.
+需要真实验证时再手动运行（可能消耗额度）：
 
-`npm run test:contracts` is local-only and has no provider cost. It verifies the CredentialVault contract and DashScope request allowlist with a fake encrypted store; it does not call a model. The release workflow runs these contract tests together with typecheck, desktop builds, and package structure checks without provider credentials or billable calls.
+```powershell
+npm run models:test-dashscope:catalog       # 只测模型目录
+npm run models:test-dashscope:no-image     # 不生成图片
+npm run models:test-dashscope              # 包含一次图像请求
+npm run models:test-dashscope:ipc          # 测试桌面 IPC + 视觉请求
+npm run models:test-dashscope:ipc-contract # 只测 IPC 白名单，不请求模型
+```
 
-## Protocol decision
+错误分类由 transport 统一完成。认证失败、参数错误和能力不支持不会盲目重试；限流、临时网络故障、服务端暂时错误和任务超时才会进入有限重试。
 
-DashScope is the provider platform; HTTP and the DashScope SDK are two clients for the same provider. The desktop app standard is native DashScope HTTP behind the `ModelAdapter` seam. This keeps model names and new request parameters available without waiting for a client release, avoids shipping a Python runtime, and preserves compatibility with other providers. The [official Python SDK](https://github.com/dashscope/dashscope-sdk-python) and [official Node SDK](https://github.com/dashscope/dashscope-sdk-nodejs#readme) may be used inside a future main-process worker when they provide meaningful task or streaming helpers, but they are never required for a model to be supported. Any SDK usage must keep an HTTP fallback for new models and provider-specific parameters.
+## 三个运行环境
 
-The transport owns endpoint selection, request shaping, model limits, timeout/cancellation, retry classification, polling when an asynchronous endpoint is selected, URL expiry handling, and response normalization. Pages and batch workflows do not call DashScope or an SDK directly.
+| 环境              | 模型调用位置                     | 凭据位置                 | 目标              |
+| ----------------- | -------------------------------- | ------------------------ | ----------------- |
+| Vercel/浏览器预览 | 演示模式，或未来连接服务器代理   | 页面中永不保存真实 Key   | 看界面和交互      |
+| Electron 桌面版   | 主进程具名 IPC                   | Electron `safeStorage`   | 个人/内部真实使用 |
+| 自建服务器        | HTTP 任务接口 + Provider Gateway | 服务器环境或密钥管理服务 | 多人共享任务队列  |
 
-The named-operation Model Gateway Interface is now partially live for desktop image work: `image.generate`, `image.edit`, `responses.image`, and `models.list` are implemented for OpenAI-compatible channels, while DashScope and VIAPI have their own typed transports. The next increment is `vision.analyze` and streaming text. This must not become a generic authenticated HTTP tunnel: the main process must bind `channelId` to the provider format, base URL, credential, and permitted operation.
+三端共用任务、工作流、Adapter 和结果契约，但不共用 Electron API、浏览器存储或服务器文件路径。所谓“表现一致”，指用户任务语义、错误分类、重试规则和保存意图一致，不要求底层实现完全相同。
 
-## Runtime placement
+## 接入新供应商或新协议
 
-The repository intentionally keeps one browser-compatible renderer source and three runtime placements:
-
-| Runtime | Provider calls | Credentials | Purpose |
-| --- | --- | --- | --- |
-| Vercel/browser preview | Demo mode or a future server proxy | Never in the page bundle | UI preview and smoke checks |
-| Electron desktop | Named preload/main IPC operations | Electron `safeStorage` | Real personal-use generation and VIAPI |
-| Server (`apps/server`) | The same Gateway/Adapter contract in an API process | Server environment/secret store | Shared internal web use and queued jobs |
-
-Electron code is isolated under `electron/` and is not imported by Vite. The current `apps/server` target implements the existing Gateway contract rather than copying page logic. Vercel remains a static preview and does not replace this server process.
-
-`DashScopeError` preserves the provider status, error code, request ID, and retryability. The shared workflow executor uses that classification so authentication, validation, and unsupported-operation errors are not retried, while rate limits, transient service failures, network errors, and task timeouts can be retried.
-
-## Extending a provider
-
-Add a transport module under `src/services/api/`, then route it from the shared image/vision service or a concrete `ModelAdapter`. Keep model limits, request shaping, polling, retry classification, and response normalization inside that module. Do not add provider branches to workbench pages or batch loops.
+1. 在 `src/services/api/` 或 `apps/server/src/providers/` 增加 transport/Adapter。
+2. 将端点、请求结构、模型限制、轮询、取消、错误映射和结果规范化全部留在该模块。
+3. 从 Provider Gateway 通过具名操作暴露能力，不让页面知道供应商分支。
+4. 为成功、错误、重试/取消和持久化意图补充不收费的契约测试。
+5. 更新 `CONTEXT.md` 与本文件的当前状态；调研资料只作为链接和候选能力，不复制实现细节。

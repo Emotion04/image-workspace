@@ -1,72 +1,116 @@
-# Architecture Roadmap
+# 架构现状与后续路线
 
-## Current decision
+本文回答两个问题：现在代码如何分层，以及下一步应该在哪里增加功能。长期不变的产品事实和术语见 [`CONTEXT.md`](../CONTEXT.md)；本文只记录架构取舍、完成状态和后续工作。
 
-Denim Studio remains a local-first Electron desktop application. The renderer owns prompt composition, workflow semantics, canvas interaction, reference-image preparation, previews, and local asset persistence. The Electron main process owns native dialogs, encrypted credentials, and provider network transport where the native bridge is available.
+## 一句话架构
 
-The native path is asynchronous. `ipcRenderer.invoke`, `ipcMain.handle`, `fetch`, `AbortController`, and asynchronous file I/O do not block Electron's event loop. CPU-heavy image encoding, decoding, composition, and preview work should remain in the renderer or a Worker.
+Denim Studio 是一套共享业务核心、适配三种运行环境的应用：
 
-## Multi-runtime deployment contract
+```text
+                         ┌─ Electron 桌面版
+React/Vite 界面 ─────────┼─ 自建服务器网页
+                         └─ Vercel 浏览器预览
+                                  │
+                     packages/core 共享任务与工作流契约
+                                  │
+               Adapter / Gateway 连接不同模型和本地能力
+```
 
-“部署到服务器后和本地完全一样”不是运行时层面的承诺。它应该表现为相同的产品行为：相同的任务输入语义、提示词组合规则、模型适配结果、错误分类、重试策略和历史/资产保存意图。实现这些行为的运行环境不同：
+这里的“共享”指任务语义、工作流、模型适配接口、错误分类、重试规则和保存意图共享；不是让三端共用 Electron、浏览器或服务器专属 API。
 
-| Target | Runtime responsibilities | Deliberate boundary |
-| --- | --- | --- |
-| Electron desktop | Native IPC, local encrypted credentials, local files, real provider calls | No renderer-owned native APIs or secret reads |
-| Server API/worker | Authenticated HTTP, server secret store, queue, durable database/object storage, provider calls | No Electron imports, window globals, or local desktop paths |
-| Vercel preview | Static Vite assets and demo/local UI state | No Electron main process, VIAPI, or real provider key |
+## 三个运行目标，不是三套业务代码
 
-The desktop and server Implementations must consume the same typed workflow, task, ModelAdapter, Gateway, and persistence Interfaces. They may use different storage and scheduling Implementations. Vercel remains a preview until a separately deployed server proxy is connected; it is not a hidden server runtime.
+| 运行目标        | 负责什么                                                     | 不负责什么                                               |
+| --------------- | ------------------------------------------------------------ | -------------------------------------------------------- |
+| Electron 桌面版 | 本地窗口、文件选择、加密凭据、具名 IPC、真实模型调用         | 不让 renderer 直接读取 Key 或调用任意 URL                |
+| 自建服务器      | HTTP 入口、SQLite 任务记录、队列、本地媒体、Provider Gateway | 不导入 Electron、不复制页面逻辑                          |
+| Vercel 预览     | 静态 Vite 页面、演示模式、界面验收                           | 不运行 Electron 主进程、不放真实 Key、不自动变成模型代理 |
 
-Current status: the Electron path is usable for the implemented native operations, the Vercel target is a browser preview, and `apps/server` now provides the first HTTP entrypoint, SQLite task store, persistent queue, local media store, and provider Gateway. Cross-runtime parity remains a contract and test target: server and Electron deliberately use different runtime Implementations behind the same core Interfaces.
+服务器的直接 Node 运行和 Docker 运行是同一个服务器目标的两种交付方式，不是第四套产品实现。部署步骤见 [`SERVER-DEPLOYMENT.md`](SERVER-DEPLOYMENT.md)。
 
-## Completed in this iteration
+## 代码分层
 
-- Added `electron/credential-vault.cjs` as the desktop credential Module.
-- Removed generic `readSecret` and `writeSecret` from preload.
-- DashScope credentials are native-only and are exposed to the renderer only as configured/not-configured status.
-- Existing encrypted credentials are migrated without requiring the user to enter them again.
-- Configuration export is always redacted, including API keys and WebDAV passwords.
-- Added zero-cost contract tests and runs them in the desktop GitHub Actions matrix.
-- Added a single task registry for common workflows, Alibaba VIAPI capabilities, and free image generation. Every launcher uses the same task IDs and deep-link contract.
-- Added local generation history. Successful results are copied into history first and only enter My Assets after an explicit save action.
-- Added the Alibaba VIAPI main-process SDK Adapter for clothing/product/body segmentation, image resizing, super-resolution, and watermark removal.
-- Added OpenAI-compatible Images API and Responses `image_generation` as protocol options on a model channel rather than separate user-facing features.
-- Added `packages/core` as the shared runtime-neutral package for model adapters, task definitions, workflow execution, server task contracts, and DashScope model capabilities.
-- Added `apps/server` with HTTP health/task/media routes, SQLite persistence, restart-aware queue recovery, local fixture-backed integration tests, and server Adapters for DashScope, OpenAI-compatible image protocols, and VIAPI.
-- Added `Dockerfile`, `.env.server.example`, and [`docs/SERVER-DEPLOYMENT.md`](SERVER-DEPLOYMENT.md) for a single-container server deployment. The server injects `/config.js` so browser clients submit tasks to the server instead of attempting direct provider calls.
+### 渲染层 `src/`
 
-Non-DashScope renderer transports still use a temporary compatibility credential bridge so existing OpenAI/Gemini channels continue working after restart. It is intentionally not part of the target security Interface and must not gain new callers.
+负责 React UI、画布交互、提示词组合、任务选择、批量表单、结果预览和浏览器本地状态。它只能依赖稳定的领域接口或具名客户端，不应出现供应商 URL、签名、API Key 读取和服务器文件路径。
 
-## Deliberately deferred
+### 共享核心 `packages/core/`
 
-- Cross-page/global rate limiting, budget enforcement, and provider fairness.
-- A multi-process remote worker pool and object storage. The first server queue is deliberately in-process with SQLite-backed task records; queued tasks recover after restart, while running tasks become explicit failures for manual retry.
+这是跨运行环境的业务核心，包含：
 
-Server deployment is now a working first slice, introduced as a staged migration rather than a second copy of the application. Production hardening (authentication, worker isolation, object storage, rate limiting) remains separate work and is not required for the current shared internal workspace.
+- 任务注册表和用户任务分类；
+- 工作流定义与共享执行器；
+- `ModelAdapter` 接口；
+- DashScope 能力描述；
+- 服务器任务提交/结果契约。
 
-The current DashScope asynchronous polling, cancellation, retry, and timeout behavior is sufficient while the application remains open. Revisit the TaskManager when users need work to continue after closing the window, recovery after a crash/restart, or shared scheduling across multiple windows. Revisit global rate limiting when batch, image, canvas, and video workloads compete for the same provider quota.
+核心模块不能导入 `window`、`electron`、Node 文件系统或服务器进程状态。新增功能先判断能否放进这里；如果只能在某个运行环境完成，就放到对应 Adapter/Gateway 后面。
 
-## Next migration
+### Electron `electron/`
 
-Continue migrating all runtime-specific calls behind named-operation Model Gateway Modules. The server Gateway and Electron main-process Gateway both accept typed generation intent, never an API key, arbitrary URL, or arbitrary headers. Each runtime binds provider format, base URL, credential, and permitted operation, then delegates to a provider Adapter. VIAPI already follows this shape; OpenAI-compatible image and vision calls are the next desktop migration.
+主进程负责原生能力、凭据库和需要授权的网络调用。`preload.cjs` 只暴露命名明确的操作，例如模型列表、图像生成、图像编辑和 VIAPI 能力；不增加“传入任意 URL/请求头”的通用代理。
 
-Migrate the providers in this order:
+### 服务器 `apps/server/`
 
-1. DashScope model catalog and image/vision calls (the existing native path is the pilot).
-2. OpenAI-compatible image and vision calls.
-3. Gemini image and vision calls, including a narrow progress/streaming Interface.
-4. Video and audio calls.
-5. Custom model scripts. They currently execute `new Function` in the renderer and receive `apiKey`; they must either move to a constrained main-process Adapter or remain explicitly marked as a trusted/direct-network exception.
+服务器负责 HTTP、SQLite、任务队列、本地媒体存储和 Provider Gateway。浏览器只提交任务并轮询状态，服务器才调用供应商。第一版使用单进程、进程内队列和共享工作区，适合个人/内部小团队。
 
-## Test policy
+## 已完成
 
-The Interface is the test surface. Contract and integration tests use fake Adapters or a local fixture server and never call billable provider endpoints. Live DashScope smoke tests remain explicit manual release checks. GitHub Actions validates typecheck, contract tests, and Windows/macOS package structure; it does not need provider keys for those checks.
+- 任务分类集中在 `packages/core/src/task-registry.ts`，用户界面统一称“任务”；旧 `ExpertPreset` 只保留兼容别名。
+- 工作台和批量处理都使用共享工作流执行器，不复制供应商调用流程。
+- DashScope HTTP、OpenAI-compatible Images/Responses、VIAPI 均位于 Adapter/transport 边界之后。
+- Electron 凭据通过 native vault 保存，模型 IPC 不传 API Key。
+- 图像结果先进入生成历史，用户明确保存后才进入“我的资产”。
+- 服务器已有 `/api/health`、任务提交/查询/取消/重试、SQLite 任务记录、队列恢复和本地媒体服务。
+- 服务器和核心契约测试使用 fake Adapter/本地 fixture，不产生供应商费用。
+- Dockerfile、服务器环境变量示例、Vercel 预览和桌面 CI 已有独立文档。
 
-## Definition of done for a multi-runtime change
+## 当前明确限制
 
-1. Domain Modules and Interfaces contain no runtime-specific imports.
-2. Electron and server Implementations call the shared workflow/Gateway contract instead of page code or provider-name branches.
-3. Browser/Vercel behavior is explicit: demo mode or a configured server proxy, never an accidental direct credential call.
-4. Contract tests cover success, provider errors, retry/cancellation semantics, and persistence intent without billable requests.
-5. The changed-file formatting check, typecheck, web build, and relevant desktop/server smoke checks pass in CI.
+这些不是隐藏的“已经完成”：
+
+- 服务器暂时是共享工作区，没有登录、权限、账号隔离和团队资产库。
+- 服务器媒体保存在本地数据目录，没有接入 OSS/对象存储。
+- 队列是单进程的；服务器重启时，未开始任务会恢复，正在运行的任务会标记失败并等待手动重试。
+- 没有多进程 Worker 池、全局限流、额度/预算管理和跨实例调度。
+- Vercel 只是预览；真实模型必须通过自建服务器代理。
+- 服务器端视觉自动分析、流式文本、视频和音频还没有全部迁移到具名 Gateway。
+
+## 后续路线（按优先级）
+
+### 第一优先级：服务器真实验收
+
+1. 在目标服务器用 [`SERVER-DEPLOYMENT.md`](SERVER-DEPLOYMENT.md) 启动 Node 版本。
+2. 验证 `/api/health`、真实图像任务、失败重试、取消和媒体下载。
+3. 再用 Docker 在同一台服务器做并行验收，确认环境变量、端口和 `/app/data` 持久化；不要同时维护两套业务代码。
+
+### 第二优先级：补齐运行边界
+
+1. 把剩余 OpenAI/Gemini 文本和视觉请求迁移到窄的 Gateway 操作。
+2. 为服务器和 Electron 共用的成功、错误、取消、重试和历史保存意图补充契约测试。
+3. 让服务器端自动提示词分析成为明确的任务，而不是浏览器偷偷直连模型。
+
+### 第三优先级：按实际使用量增强
+
+- 多位同事同时大量批量任务时，再拆出 Worker 进程或独立队列；
+- 需要跨服务器、长期保存或大视频时，再接对象存储；
+- 需要“我的资产”跨设备共享时，再增加认证和 workspace 隔离；
+- 供应商配额冲突时，再加入全局限流和预算控制。
+
+不要因为未来可能需要这些能力，就提前复制一套服务器或 Electron 业务逻辑。
+
+## 为什么先单进程
+
+模型请求主要等待网络，不会因为等待响应而阻塞 Node/Electron 事件循环。当前工作量下，单进程更容易排错，且 SQLite 能记录任务状态。多进程 Worker 的收益是隔离崩溃、独立扩容和让 CPU 密集任务不影响 HTTP；代价是进程通信、任务认领、重复执行、日志和部署复杂度。触发条件是实际并发和稳定性问题，而不是“架构看起来更大”。
+
+## 变更完成标准
+
+一次跨端功能完成前，必须满足：
+
+1. 领域代码不依赖运行环境；
+2. Electron 和服务器都调用共享工作流/Adapter/Gateway 契约；
+3. 浏览器行为明确为演示或服务器代理，不发生意外直连；
+4. 契约测试覆盖成功、供应商错误、取消/重试和持久化意图，且不产生费用；
+5. 修改文件格式检查、类型检查、网页构建和相关服务器/桌面 CI 通过。
+
+日常开发不要求每次本地打 Electron 包；桌面三平台构建交给 GitHub Actions。打包规则见 [`PACKAGING.md`](PACKAGING.md)。
