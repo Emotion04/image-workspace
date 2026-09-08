@@ -4,6 +4,18 @@ export default {
         description: "An infinite canvas creation tool",
     },
     theme: { toggle: "Toggle theme", select: "Choose theme: {{theme}}", light: "Light", dark: "Dark" },
+    serverAuth: {
+        checking: "Checking workspace…",
+        title: "Enter Denim Studio",
+        description: "This is a shared image workspace. Enter the access code to continue.",
+        passwordLabel: "Access code",
+        placeholder: "Enter access code",
+        remembered: "This device will remember the verification; you will not need to enter it again.",
+        hint: "Hint: 2016 + 10 = ?",
+        unlock: "Unlock workspace",
+        invalid: "The access code is incorrect",
+        connectionError: "The server is temporarily unavailable. Try again.",
+    },
     common: {
         cancel: "Cancel",
         save: "Save",

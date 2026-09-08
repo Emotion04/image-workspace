@@ -102,7 +102,7 @@
 - Electron：Windows/macOS 桌面应用，加载同一 renderer build，并运行 `electron/main.cjs`/`preload.cjs`。
 - Server：第一版已实现为 `apps/server`，使用 npm workspaces 中的 `packages/core` 共享任务、工作流、模型能力和 Adapter Interface。服务器自身负责 HTTP、SQLite、任务队列、本地媒体存储和 Provider Gateway；不要把 Electron imports、`window` globals 或服务器路径放进共享 core。后续只有在服务器需求继续扩大时，才拆出独立 providers/storage 包。
 - 三端“表现一致”指共享任务语义、提示词/结果契约、错误分类、重试规则和持久化意图；Electron 的本地文件与 IPC、服务器的 HTTP/队列/数据库、Vercel 的演示模式允许使用不同 Implementations。服务器必须消费共享 Interface，不能复制页面逻辑。
-- 服务器部署已由用户确认完成，使用共享工作区。公网访问采用服务器入口的共享账号 Basic Auth，保护网页、任务、配置和媒体，只有不含配置的 `/healthz` 公开。当前内部共享访问码为 `2026`，通过服务器 `.env.server` 配置；未配置或为空白则拒绝启动。HTTPS 与公网端口隔离由反向代理负责，暂不引入个人账号、角色和租户系统。
+- 服务器部署已由用户确认完成，使用共享工作区。公网访问采用前端锁定页 + 服务器签发 HttpOnly 会话 Cookie，保护任务、配置和媒体；静态前端壳与不含密钥的运行时配置可公开加载，只有 `/healthz` 和认证入口匿名。当前内部共享访问码为 `2026`，通过服务器 `.env.server` 配置；未配置或为空白则拒绝启动。HTTPS 与公网端口隔离由反向代理负责，暂不引入个人账号、角色和租户系统。
 - 服务器启动自行按项目路径读取 `.env.server`，系统注入变量优先，可用 `DENIM_ENV_FILE` 指定外部文件；不依赖面板工作目录或 Node 环境文件命令行参数。Node 22 是部署/CI 基线，最低 22.13；现有 `node:sqlite` 保留，移除不再必要的实验启动参数。
 - 当前根 `package.json` 同时包含 Web、Electron、VIAPI 和服务器构建依赖，Vercel 安装会偏重，但 electron-builder 的 `files` 白名单只把 `dist/**/*` 和 `electron/**/*` 放入安装包；服务器 Docker 镜像单独运行 Node 22，长期运行可使用仓库根目录的 `compose.yaml` 固定端口、环境变量和数据卷。Vercel 配置、文档和 GitHub 文件不会进入安装包。
 - 未来 workspace 拆分的触发条件：服务器开始真实开发，或 Vercel 安装时间/依赖维护成本明显影响开发。不要为假设需求做一次性大迁移。

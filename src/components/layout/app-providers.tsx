@@ -18,6 +18,7 @@ import { loadNativeCredentialStatus, loadStoredSecrets, migrateNativeChannelCred
 import { useConfigStore } from "@/stores/use-config-store";
 import { MotionConfig } from "motion/react";
 import { motionTokens } from "@/components/ui/motion/motion-tokens";
+import { ServerAccessGate } from "@/components/layout/server-access-gate";
 
 const queryClient = new QueryClient({
     defaultOptions: {
@@ -81,7 +82,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
                 <ProConfigProvider dark={dark}>
                     <App>
                         <QueryClientProvider client={queryClient}>
-                            <ClientRootInit>{children}</ClientRootInit>
+                            <ClientRootInit>
+                                <ServerAccessGate>{children}</ServerAccessGate>
+                            </ClientRootInit>
                         </QueryClientProvider>
                     </App>
                 </ProConfigProvider>

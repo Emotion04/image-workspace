@@ -4,6 +4,18 @@ export default {
         description: "一个无限画布创作工具",
     },
     theme: { toggle: "切换主题", select: "选择主题：{{theme}}", light: "浅色", dark: "深色" },
+    serverAuth: {
+        checking: "正在检查工作区…",
+        title: "进入 Denim Studio",
+        description: "这是团队共享的生图工作区，请输入访问码继续。",
+        passwordLabel: "访问码",
+        placeholder: "输入访问码",
+        remembered: "本设备验证后会自动记住，无需重复输入。",
+        hint: "提示：2016 + 10 = ?",
+        unlock: "解锁工作区",
+        invalid: "访问码不正确",
+        connectionError: "暂时无法连接服务器，请稍后重试。",
+    },
     common: {
         cancel: "取消",
         save: "保存",

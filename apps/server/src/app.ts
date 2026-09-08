@@ -3,7 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, relative, resolve } from "node:path";
 
 import type { ServerConfig } from "./config.js";
-import { createAccessGuard } from "./access-control.js";
+import { createAccessController } from "./access-control.js";
 import { LocalMediaStore } from "./media-store.js";
 import { ServerProviderGateway } from "./provider-gateway.js";
 import { ServerTaskService } from "./task-service.js";
@@ -21,13 +21,28 @@ export type ServerApplication = {
 
 /** HTTP boundary for the browser client. All real provider calls remain server-side. */
 export function createServerApplication(runtime: ServerRuntime): ServerApplication {
-    const allowRequest = createAccessGuard(runtime.config.access);
+    const access = createAccessController(runtime.config.access);
     const server = createServer((request, response) => {
         if (request.method === "GET" && request.url === "/healthz") {
             sendJson(response, 200, { ok: true });
             return;
         }
-        if (!allowRequest(request, response)) return;
+        const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+        if (request.method === "GET" && url.pathname === "/api/auth/status") {
+            access.status(request, response);
+            return;
+        }
+        if (request.method === "POST" && url.pathname === "/api/auth/login") {
+            void readJsonBody(request, runtime.config.maxBodyBytes)
+                .then((body) => access.login(request, response, body && typeof body === "object" ? (body as { password?: unknown }).password : undefined))
+                .catch((error) => sendError(response, error));
+            return;
+        }
+        if (request.method === "POST" && url.pathname === "/api/auth/logout") {
+            access.logout(request, response);
+            return;
+        }
+        if (url.pathname.startsWith("/api/") && !access.guard(request, response)) return;
         void handleRequest(request, response, runtime).catch((error) => sendError(response, error));
     });
     return { server };
