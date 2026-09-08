@@ -27,11 +27,15 @@ export function createWorkflowTaskExecutor(mediaStore: LocalMediaStore, provider
             signal,
             onProgress: (progress) => report(toServerProgress(progress)),
             persistence: {
-                persist: async ({ images }) => persistGeneratedImages(images, mediaStore),
+                persist: async ({ images, signal: persistenceSignal }) => persistGeneratedImages(images, mediaStore, persistenceSignal),
             },
         });
         if (execution.status === "canceled") throw new DOMException("请求已取消", "AbortError");
-        if (execution.status !== "success") throw new Error(execution.error || "工作流执行失败");
+        if (execution.status !== "success") {
+            const error = new Error(execution.error || "工作流执行失败") as Error & Record<string, unknown>;
+            if (execution.errorDetails) Object.assign(error, execution.errorDetails);
+            throw error;
+        }
         return {
             images: execution.images,
             prompt: execution.prompt,
@@ -52,20 +56,29 @@ async function restoreReferences(task: ServerTaskRecord, mediaStore: LocalMediaS
     );
 }
 
-async function persistGeneratedImages(images: ModelImage[], mediaStore: LocalMediaStore) {
-    return Promise.all(
-        images.map(async (image) => {
+async function persistGeneratedImages(images: ModelImage[], mediaStore: LocalMediaStore, signal?: AbortSignal) {
+    const storedIds: string[] = [];
+    try {
+        const persisted = [];
+        for (const image of images) {
+            if (signal?.aborted) throw new DOMException("请求已取消", "AbortError");
             const stored = await mediaStore.saveImageSource(image.dataUrl);
-            return {
+            storedIds.push(stored.id);
+            persisted.push({
                 ...image,
                 id: stored.id,
                 dataUrl: stored.url,
                 storageKey: stored.id,
                 mimeType: stored.mimeType,
                 bytes: stored.bytes,
-            };
-        }),
-    );
+            });
+        }
+        if (signal?.aborted) throw new DOMException("请求已取消", "AbortError");
+        return persisted;
+    } catch (error) {
+        await mediaStore.remove(storedIds);
+        throw error;
+    }
 }
 
 function toServerProgress(progress: { phase: "validating" | "queued" | "running" | "persisting" | "completed"; attempt: number; maxAttempts: number; message: string }): ServerTaskProgress {

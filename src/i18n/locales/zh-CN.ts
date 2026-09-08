@@ -3,7 +3,7 @@ export default {
         title: "无限画布",
         description: "一个无限画布创作工具",
     },
-    theme: { toggle: "切换主题" },
+    theme: { toggle: "切换主题", select: "选择主题：{{theme}}", light: "浅色", dark: "深色" },
     common: {
         cancel: "取消",
         save: "保存",
@@ -826,7 +826,9 @@ export default {
         },
         localStorage: {
             title: "IndexedDB 存储使用情况",
-            description: "查看 Infinite Canvas 在浏览器中保存的数据量，并按对象仓库统计内容体积。",
+            description: "当前浏览器保存的数据，不包含服务器磁盘上的任务和图片。",
+            unavailable: "不可用",
+            estimateUnavailable: "当前环境无法提供容量估算，已保留可读取的数据统计。可尝试通过 HTTPS 访问。",
             indexedDbUsage: "IndexedDB 占用",
             siteUsage: "站点总占用",
             quota: "可用配额",
@@ -897,7 +899,7 @@ export default {
             },
             runtime: { requestFailed: "请求失败（{{status}}）", urlRequired: "JSON URL 不能为空", fetchFailed: "「{{name}}」拉取失败：{{error}}", noPrompts: "「{{name}}」未解析到有效提示词", invalidRoot: "「{{name}}」格式错误：根节点必须是数组" },
         },
-        fileSecurity: "JSON 文件包含 API Key 和 WebDAV 凭据，请妥善保管。",
+        fileSecurity: "导出时移除标准密钥字段；分享前请检查自定义地址和脚本。",
         import: "导入配置",
         export: "导出配置",
         imported: "配置与用户偏好已导入",
@@ -906,6 +908,8 @@ export default {
         saved: "配置已保存",
         savedContinue: "配置已保存，请继续刚才的请求",
         channels: {
+            serverScope: "实际生图使用服务器配置；下方为本机渠道，不代表服务器模型状态。",
+            status: { missingKey: "未配置 Key", missingEndpoint: "未配置地址", missingModels: "未添加模型", configured: "已配置" },
             description: "每个渠道选择一个协议并拉取模型，为每个模型指定能力（生图/视频/文本/音频），并可自定义调用脚本。",
             add: "新增渠道",
             unnamed: "未命名渠道",

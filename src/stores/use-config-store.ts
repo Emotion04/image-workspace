@@ -261,6 +261,13 @@ export function channelHasCredential(channel: Pick<ModelChannel, "apiKey" | "cre
     return Boolean(channel.apiKey.trim() || (channel.apiFormat === "dashscope" && isNativeDesktopShell() && channel.credentialConfigured));
 }
 
+export function channelConfigurationStatus(channel: ModelChannel): "missingKey" | "missingEndpoint" | "missingModels" | "configured" {
+    if (!channelHasCredential(channel)) return "missingKey";
+    if (!channel.baseUrl.trim()) return "missingEndpoint";
+    if (!channel.models.length) return "missingModels";
+    return "configured";
+}
+
 export function viapiHasCredential(config: Pick<AiConfig, "viapi">) {
     return Boolean(config.viapi.accessKeyId.trim() && (config.viapi.accessKeySecret.trim() || (isNativeDesktopShell() && config.viapi.credentialConfigured)));
 }

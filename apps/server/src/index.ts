@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { createServerApplication } from "./app.js";
-import { loadServerConfig } from "./config.js";
+import { loadServerConfig, loadServerEnvironment } from "./config.js";
 import { LocalMediaStore } from "./media-store.js";
 import { ServerProviderGateway } from "./provider-gateway.js";
 import { PersistentTaskQueue } from "./task-queue.js";
@@ -12,6 +12,7 @@ import { ServerTaskService } from "./task-service.js";
 import { createWorkflowTaskExecutor } from "./workflow-task-executor.js";
 
 export async function startServer() {
+    loadServerEnvironment();
     const config = loadServerConfig();
     const mediaStore = new LocalMediaStore(join(config.dataDirectory, "media"), config.maxImageBytes);
     await mediaStore.initialize();

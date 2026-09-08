@@ -25,9 +25,9 @@ export default function ExpertsPage() {
                         <TaskCard key={task.id} task={task} pinned={pinnedTaskIds.includes(task.id)} onTogglePinned={() => togglePinned(task.id)} onUse={() => navigate(workbenchPath({ taskId: task.id }))} />
                     ))}
                 </div>
-                <div className="mt-8 rounded-[16px] border border-[#dfe4e7] bg-[#fffaf5] p-5 dark:border-stone-800 dark:bg-[#261d17]">
+                <div className="mt-8 rounded-[16px] border border-[#dfe4e7] bg-brand-subtle p-5 dark:border-stone-800">
                     <div className="flex items-start gap-3">
-                        <div className="mt-0.5 flex size-8 items-center justify-center rounded-lg bg-[#f1dfca] text-[#b96f36]">
+                        <div className="mt-0.5 flex size-8 items-center justify-center rounded-lg bg-brand-subtle text-primary">
                             <Check className="size-4" />
                         </div>
                         <div>
@@ -44,28 +44,28 @@ export default function ExpertsPage() {
 function TaskCard({ task, pinned, onTogglePinned, onUse }: { task: TaskDefinition; pinned: boolean; onTogglePinned: () => void; onUse: () => void }) {
     return (
         <article className="group rounded-[16px] border border-[#dfe4e7] bg-white p-5 transition hover:-translate-y-0.5 hover:shadow-[0_12px_32px_rgba(42,55,64,.08)] dark:border-stone-800 dark:bg-[#191e22]">
-                            <div className="flex items-start justify-between">
-                                <div className="flex size-11 items-center justify-center rounded-xl" style={{ background: task.color }}>
-                                    <Sparkles className="size-5 text-[#34424b]" />
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <Tag className="m-0 rounded-full">{TASK_FAMILY_LABELS[task.family]}</Tag>
-                                    <button type="button" aria-label={pinned ? "取消常用" : "设为常用"} onClick={onTogglePinned} className="grid size-7 place-items-center rounded-md text-[#9aa4aa] hover:bg-black/5 hover:text-[#bd7640] dark:hover:bg-white/10">
-                                        <Pin className="size-3.5" fill={pinned ? "currentColor" : "none"} />
-                                    </button>
-                                </div>
-                            </div>
-                            <h2 className="mt-5 text-xl font-semibold">{task.title}</h2>
-                            <p className="mt-2 min-h-10 text-sm leading-6 text-[#77848b]">{task.description}</p>
-                            <div className="mt-5 rounded-xl bg-[#f7f9fa] p-3 text-xs leading-5 text-[#69777f] dark:bg-[#14181b]">{task.implementations.map((implementation) => implementation.label).join(" · ")}</div>
-                            <div className="mt-4 flex items-center gap-2 text-xs text-[#7c8990]">
-                                <span>{task.supportsBatch ? "支持批量" : "单次处理"}</span>
-                                <span>·</span>
-                                <span>{task.supportsCanvas ? "支持画布" : "工作台"}</span>
-                            </div>
-                            <Button block className="!mt-4" icon={<ArrowRight className="size-4" />} onClick={onUse}>
-                                在工作台使用
-                            </Button>
+            <div className="flex items-start justify-between">
+                <div className="flex size-11 items-center justify-center rounded-xl" style={{ background: task.color }}>
+                    <Sparkles className="size-5 text-[#34424b]" />
+                </div>
+                <div className="flex items-center gap-2">
+                    <Tag className="m-0 rounded-full">{TASK_FAMILY_LABELS[task.family]}</Tag>
+                    <button type="button" aria-label={pinned ? "取消常用" : "设为常用"} onClick={onTogglePinned} className="grid size-7 place-items-center rounded-md text-[#9aa4aa] hover:bg-black/5 hover:text-primary dark:hover:bg-white/10">
+                        <Pin className="size-3.5" fill={pinned ? "currentColor" : "none"} />
+                    </button>
+                </div>
+            </div>
+            <h2 className="mt-5 text-xl font-semibold">{task.title}</h2>
+            <p className="mt-2 min-h-10 text-sm leading-6 text-[#77848b]">{task.description}</p>
+            <div className="mt-5 rounded-xl bg-[#f7f9fa] p-3 text-xs leading-5 text-[#69777f] dark:bg-[#14181b]">{task.implementations.map((implementation) => implementation.label).join(" · ")}</div>
+            <div className="mt-4 flex items-center gap-2 text-xs text-[#7c8990]">
+                <span>{task.supportsBatch ? "支持批量" : "单次处理"}</span>
+                <span>·</span>
+                <span>{task.supportsCanvas ? "支持画布" : "工作台"}</span>
+            </div>
+            <Button block className="!mt-4" icon={<ArrowRight className="size-4" />} onClick={onUse}>
+                在工作台使用
+            </Button>
         </article>
     );
 }

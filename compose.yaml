@@ -1,0 +1,33 @@
+services:
+    denim-studio:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        image: denim-studio:latest
+        container_name: denim-studio
+        restart: unless-stopped
+        init: true
+        env_file:
+            - .env.server
+        environment:
+            HOST: 0.0.0.0
+        ports:
+            - "127.0.0.1:3001:3001"
+        volumes:
+            - denim-studio-data:/app/data
+        healthcheck:
+            test:
+                - CMD
+                - node
+                - -e
+                - >-
+                    fetch('http://127.0.0.1:3001/healthz')
+                    .then((response) => process.exit(response.ok ? 0 : 1))
+                    .catch(() => process.exit(1))
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 10s
+
+volumes:
+    denim-studio-data:

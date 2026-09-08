@@ -1,8 +1,12 @@
 import { requestEdit, requestGeneration } from "@/services/api/image";
 import type { AiConfig } from "@/stores/use-config-store";
-import type { ModelAdapter } from "@/domain/generation/model-adapter";
+import type { ModelAdapter, ModelAdapterInput, ModelImage } from "@/domain/generation/model-adapter";
 import { isDashScopeRetryableError } from "@/services/api/dashscope";
 import { getDashScopeModelCapabilities } from "@/services/api/dashscope-capabilities";
+import { isServerExecutionRuntime } from "@/constant/runtime-config";
+import { createServerTaskAdapter } from "@/services/server-task-client";
+import { executeWorkflow } from "@/domain/workflows/expert-workflow-executor";
+import { executionWorkflowForTask, getTaskDefinition } from "@/domain/tasks/task-registry";
 
 /** First adapter for the existing normalized image API. Provider-specific APIs stay behind this seam. */
 export function createImageApiAdapter(config: AiConfig): ModelAdapter {
@@ -29,9 +33,45 @@ export function createImageApiAdapter(config: AiConfig): ModelAdapter {
         run: async (input) => {
             const requestConfig = { ...config, model, imageModel: model, size: input.size, count: String(input.count), quality: input.quality || config.quality, background: input.background || config.background };
             const options = { signal: input.signal, mode: input.requestMode, providerParameters: input.providerParameters, onStatus: input.onStatus };
-            const images = input.references.length ? await requestEdit(requestConfig, input.prompt, input.references, undefined, options) : await requestGeneration(requestConfig, input.prompt, options);
+            const images = input.references.length ? await requestEdit(requestConfig, input.prompt, input.references, input.mask, options) : await requestGeneration(requestConfig, input.prompt, options);
             return { images };
         },
         ...(config.apiFormat === "dashscope" ? { isRetryableError: isDashScopeRetryableError } : {}),
     };
+}
+
+/** Runtime-neutral image entry point for pages that need one image operation. */
+export async function runImageGeneration(
+    config: AiConfig,
+    prompt: string,
+    options: Omit<Partial<ModelAdapterInput>, "operation" | "prompt" | "references" | "count" | "size"> & { references?: ModelAdapterInput["references"]; count?: number; size?: string } = {},
+): Promise<ModelImage[]> {
+    const references = options.references || [];
+    if (isServerExecutionRuntime() && options.mask) throw new Error("服务器模式暂不支持蒙版编辑");
+    const adapter = isServerExecutionRuntime() ? createServerTaskAdapter({ taskId: "free-generation" }) : createImageApiAdapter(config);
+    const task = getTaskDefinition("free-generation");
+    const startedAt = Date.now();
+    const result = await executeWorkflow({
+        preset: executionWorkflowForTask(task),
+        prompt,
+        promptMode: "direct",
+        references,
+        mask: options.mask,
+        adapter,
+        count: options.count ?? Math.max(1, Math.min(15, Math.floor(Math.abs(Number(config.count)) || 1))),
+        size: options.size || config.size || "1:1",
+        quality: options.quality || config.quality,
+        background: options.background || config.background,
+        requestMode: options.requestMode,
+        providerParameters: options.providerParameters,
+        signal: options.signal,
+        onProgress: (progress) => options.onStatus?.({ state: progress.message, elapsedMs: Date.now() - startedAt }),
+    });
+    if (result.status === "canceled") throw new DOMException("请求已取消", "AbortError");
+    if (result.status !== "success") {
+        const error = new Error(result.error || "生成失败") as Error & Record<string, unknown>;
+        if (result.errorDetails) Object.assign(error, result.errorDetails);
+        throw error;
+    }
+    return result.images;
 }

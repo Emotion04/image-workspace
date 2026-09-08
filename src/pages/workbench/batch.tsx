@@ -129,7 +129,7 @@ export default function BatchPage() {
                             {paused ? "继续队列" : "暂停队列"}
                         </Button>
                         <Button onClick={() => setDemoMode((value) => !value)}>{demoMode ? "切换真实" : "切换演示"}</Button>
-                        <Button type="primary" icon={<Upload className="size-4" />} onClick={() => fileRef.current?.click()} className="!bg-[#bd7841]">
+                        <Button type="primary" icon={<Upload className="size-4" />} onClick={() => fileRef.current?.click()} className="!bg-primary">
                             添加素材
                         </Button>
                         <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => void addFiles(event.target.files)} />
@@ -139,7 +139,7 @@ export default function BatchPage() {
                     <section className="rounded-[18px] border border-[#dfe4e7] bg-white p-5 dark:border-stone-800 dark:bg-[#191e22]">
                         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                             <div className="flex items-center gap-3">
-                                <div className="flex size-10 items-center justify-center rounded-xl bg-[#f5e9dc] text-[#b96f36]">{active ? <Play className="size-4" /> : <Square className="size-4" />}</div>
+                                <div className="flex size-10 items-center justify-center rounded-xl bg-brand-subtle text-primary">{active ? <Play className="size-4" /> : <Square className="size-4" />}</div>
                                 <div>
                                     <div className="text-sm font-semibold">{demoMode ? "演示队列" : serverExecution ? "服务器队列" : "真实队列"}</div>
                                     <div className="text-xs text-[#879299]">并发 {concurrency} · 失败自动重试 2 次</div>
@@ -153,11 +153,11 @@ export default function BatchPage() {
                         <div className="mb-5 rounded-xl border border-[#e4e9eb] bg-[#f8fafb] p-4 dark:border-stone-700 dark:bg-[#14181b]">
                             <div className="mb-2 flex items-center justify-between text-xs">
                                 <span className="font-medium">总体进度</span>
-                                <span className="text-[#bd7841]">
+                                <span className="text-primary">
                                     {completed} / {tasks.length || 0} 完成
                                 </span>
                             </div>
-                            <Progress percent={progress} showInfo={false} strokeColor="#bd7841" railColor="#e6ebed" />
+                            <Progress percent={progress} showInfo={false} railColor="#e6ebed" />
                         </div>
                         {tasks.length ? (
                             <div className="space-y-2">
@@ -169,7 +169,7 @@ export default function BatchPage() {
                                             ) : task.status === "failed" ? (
                                                 <AlertCircle className="size-4 shrink-0 text-red-500" />
                                             ) : task.status === "running" ? (
-                                                <Play className="size-4 shrink-0 animate-pulse text-[#bd7841]" />
+                                                <Play className="size-4 shrink-0 animate-pulse text-primary" />
                                             ) : (
                                                 <CirclePause className="size-4 shrink-0 text-[#9ba6ab]" />
                                             )}
@@ -182,7 +182,7 @@ export default function BatchPage() {
                                         </div>
                                         <div>
                                             {task.status === "running" || task.status === "queued" ? (
-                                                <Progress percent={task.progress} size="small" showInfo={false} strokeColor="#bd7841" />
+                                                <Progress percent={task.progress} size="small" showInfo={false} />
                                             ) : (
                                                 <Tag color={task.status === "success" ? "green" : task.status === "failed" ? "red" : "default"} className="m-0">
                                                     {task.status === "success" ? "已完成" : task.status === "failed" ? "失败" : "暂停"}
@@ -205,15 +205,15 @@ export default function BatchPage() {
                         <h2 className="mt-2 text-lg font-semibold">批量工作流</h2>
                         <div className="mt-5 space-y-4 text-sm text-[#65737b]">
                             <div className="flex gap-3">
-                                <span className="font-mono text-xs text-[#bd7841]">01</span>
+                                <span className="font-mono text-xs text-primary">01</span>
                                 <span>素材可以来自单张图片、文件夹或项目，不要求先建立 SKU。</span>
                             </div>
                             <div className="flex gap-3">
-                                <span className="font-mono text-xs text-[#bd7841]">02</span>
+                                <span className="font-mono text-xs text-primary">02</span>
                                 <span>每个素材会生成一个独立任务，适合混合处理不同商品图。</span>
                             </div>
                             <div className="flex gap-3">
-                                <span className="font-mono text-xs text-[#bd7841]">03</span>
+                                <span className="font-mono text-xs text-primary">03</span>
                                 <span>结果审核和导出会在后续版本加入，任务状态会持久化到本机。</span>
                             </div>
                         </div>

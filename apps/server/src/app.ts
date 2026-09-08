@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, relative, resolve } from "node:path";
 
 import type { ServerConfig } from "./config.js";
+import { createAccessGuard } from "./access-control.js";
 import { LocalMediaStore } from "./media-store.js";
 import { ServerProviderGateway } from "./provider-gateway.js";
 import { ServerTaskService } from "./task-service.js";
@@ -20,7 +21,13 @@ export type ServerApplication = {
 
 /** HTTP boundary for the browser client. All real provider calls remain server-side. */
 export function createServerApplication(runtime: ServerRuntime): ServerApplication {
+    const allowRequest = createAccessGuard(runtime.config.access);
     const server = createServer((request, response) => {
+        if (request.method === "GET" && request.url === "/healthz") {
+            sendJson(response, 200, { ok: true });
+            return;
+        }
+        if (!allowRequest(request, response)) return;
         void handleRequest(request, response, runtime).catch((error) => sendError(response, error));
     });
     return { server };
@@ -87,6 +94,17 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
             const task = runtime.taskService.retry(id);
             if (!task) throw new HttpError(409, "只有失败或已取消的任务可以重试");
             sendJson(response, 202, { task });
+            return;
+        }
+        if (method === "DELETE" && !action) {
+            try {
+                const task = await runtime.taskService.remove(id);
+                if (!task) throw new HttpError(404, "任务不存在");
+                sendJson(response, 200, { task });
+            } catch (error) {
+                if (error instanceof HttpError) throw error;
+                throw new HttpError(409, error instanceof Error ? error.message : "任务当前不能删除");
+            }
             return;
         }
     }
@@ -209,7 +227,19 @@ function sendError(response: ServerResponse, error: unknown) {
     if (response.writableEnded) return;
     const status = error instanceof HttpError ? error.status : 500;
     const message = error instanceof Error ? error.message : "服务器处理失败";
-    sendJson(response, status, { error: { message, status } });
+    sendJson(response, status, { error: { message, status, ...(safeErrorDetails(error) || {}) } });
+}
+
+function safeErrorDetails(error: unknown) {
+    if (!error || typeof error !== "object") return undefined;
+    const value = error as Record<string, unknown>;
+    const details = {
+        ...(typeof value.code === "string" ? { code: value.code.slice(0, 160) } : {}),
+        ...(typeof value.requestId === "string" ? { requestId: value.requestId.slice(0, 200) } : {}),
+        ...(typeof value.provider === "string" ? { provider: value.provider.slice(0, 120) } : {}),
+        ...(typeof value.retryable === "boolean" ? { retryable: value.retryable } : {}),
+    };
+    return Object.keys(details).length ? details : undefined;
 }
 
 class HttpError extends Error {

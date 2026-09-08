@@ -11,3 +11,5 @@ release-fast*/
 *.tsbuildinfo
 *.log
 .env.server
+.playwright-cli/
+output/playwright/

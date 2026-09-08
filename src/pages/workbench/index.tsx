@@ -15,7 +15,7 @@ import { createViapiActionAdapter, type ViapiActionId } from "@/services/generat
 import { createDemoModelAdapter } from "@/services/generation/demo-model-adapter";
 import { createAssetResultPersistence } from "@/services/generation/result-persistence";
 import { createServerTaskAdapter } from "@/services/server-task-client";
-import { requestImageQuestion } from "@/services/api/image";
+import { analyzeImage } from "@/services/generation/vision-api";
 import { getGenerationHistory, recordImageGeneration } from "@/services/generation-history";
 import { COMMON_WORKFLOWS } from "@/domain/workflows/expert-presets";
 import { executionWorkflowForTask, getTaskDefinition, getTasksByFamily, TASK_FAMILY_LABELS, type TaskFamily } from "@/domain/tasks/task-registry";
@@ -199,7 +199,7 @@ export default function WorkbenchPage() {
                     ...references.map((image) => ({ type: "image_url" as const, image_url: { url: image.dataUrl } })),
                     { type: "text" as const, text: "分析这些牛仔服装参考图，提炼版型、面料、颜色、工艺细节和适合电商展示的画面要求，只输出一段可直接用于生图的中文提示词。" },
                 ];
-                const result = await requestImageQuestion({ ...effective, model: visionModel, textModel: visionModel }, [{ role: "user", content }], () => undefined);
+                const result = await analyzeImage({ ...effective, model: visionModel, textModel: visionModel }, [{ role: "user", content }]);
                 setPrompt(result);
             }
             setPromptMode("workflow");
@@ -315,7 +315,7 @@ export default function WorkbenchPage() {
                 <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
                     <div>
                         <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#67747d]">
-                            <span className="size-2 rounded-full bg-[#c57f43]" />
+                            <span className="size-2 rounded-full bg-primary" />
                             DENIM STUDIO / WORKBENCH
                         </div>
                         <h1 className="font-[Georgia] text-4xl tracking-tight">今天要把哪件商品变成成片？</h1>
@@ -336,7 +336,7 @@ export default function WorkbenchPage() {
                     <section className="min-w-0 rounded-[18px] border border-[#dfe4e7] bg-white p-5 shadow-[0_14px_40px_rgba(42,55,64,.06)] dark:border-stone-800 dark:bg-[#191e22]">
                         <div className="mb-5 flex items-center justify-between">
                             <div>
-                                <div className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9a6b43]">01 / 选择功能</div>
+                                <div className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">01 / 选择功能</div>
                                 <h2 className="mt-1 text-lg font-semibold">电商图像任务</h2>
                             </div>
                             <Button type="text" icon={<ArrowUpRight className="size-4" />} onClick={() => navigate("/tasks")}>
@@ -349,7 +349,7 @@ export default function WorkbenchPage() {
                                     key={family}
                                     type="button"
                                     onClick={() => selectTaskFamily(family)}
-                                    className={`rounded-full border px-3 py-1.5 text-xs transition ${taskFamily === family ? "border-[#bd7841] bg-[#bd7841] text-white" : "border-[#d9e0e3] text-[#67747d] hover:border-[#bd7841]"}`}
+                                    className={`rounded-full border px-3 py-1.5 text-xs transition ${taskFamily === family ? "border-primary bg-primary text-primary-foreground" : "border-[#d9e0e3] text-[#67747d] hover:border-primary"}`}
                                 >
                                     {TASK_FAMILY_LABELS[family]}
                                 </button>
@@ -376,7 +376,7 @@ export default function WorkbenchPage() {
                                     }}
                                     role="button"
                                     tabIndex={0}
-                                    className={`group rounded-xl border p-3 text-left transition ${selectedTaskId === item.id ? "border-[#be7b42] bg-[#fff8f1] shadow-[0_0_0_2px_rgba(190,123,66,.12)] dark:bg-[#2b211a]" : "border-[#e5e8ea] hover:border-[#b6c0c5] dark:border-stone-700"}`}
+                                    className={`group rounded-xl border p-3 text-left transition ${selectedTaskId === item.id ? "border-primary bg-brand-subtle ring-2 ring-primary/15" : "border-[#e5e8ea] hover:border-[#b6c0c5] dark:border-stone-700"}`}
                                 >
                                     <div className="mb-4 flex items-center justify-between">
                                         <span className="flex size-9 items-center justify-center rounded-lg" style={{ background: item.color }}>
@@ -391,12 +391,12 @@ export default function WorkbenchPage() {
                                                         event.stopPropagation();
                                                         togglePinnedTask(item.id);
                                                     }}
-                                                    className="grid size-7 place-items-center rounded-md text-[#9aa4aa] transition hover:bg-black/5 hover:text-[#bd7640] dark:hover:bg-white/10"
+                                                    className="grid size-7 place-items-center rounded-md text-[#9aa4aa] transition hover:bg-black/5 hover:text-primary dark:hover:bg-white/10"
                                                 >
                                                     <Pin className="size-3.5" fill={pinnedTaskIds.includes(item.id) ? "currentColor" : "none"} />
                                                 </button>
                                             </Tooltip>
-                                            {selectedTaskId === item.id ? <CheckCircle2 className="size-4 text-[#bd7640]" /> : <ChevronRight className="size-4 text-[#9aa4aa] transition group-hover:translate-x-0.5" />}
+                                            {selectedTaskId === item.id ? <CheckCircle2 className="size-4 text-primary" /> : <ChevronRight className="size-4 text-[#9aa4aa] transition group-hover:translate-x-0.5" />}
                                         </div>
                                     </div>
                                     <div className="font-medium">{item.title}</div>
@@ -409,7 +409,7 @@ export default function WorkbenchPage() {
                             <div>
                                 <div className="mb-2 flex items-center justify-between">
                                     <div>
-                                        <div className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9a6b43]">02 / 输入素材</div>
+                                        <div className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">02 / 输入素材</div>
                                         <h2 className="mt-1 text-lg font-semibold">商品参考图</h2>
                                     </div>
                                     <div className="flex items-center gap-2">
@@ -423,9 +423,9 @@ export default function WorkbenchPage() {
                                 </div>
                                 <div
                                     onClick={() => fileRef.current?.click()}
-                                    className="mt-3 flex min-h-[190px] cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[#c8d0d4] bg-[#f8fafb] px-5 text-center transition hover:border-[#bd7b43] hover:bg-[#fffaf5] dark:border-stone-700 dark:bg-[#14181b]"
+                                    className="mt-3 flex min-h-[190px] cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[#c8d0d4] bg-[#f8fafb] px-5 text-center transition hover:border-primary hover:bg-brand-subtle dark:border-stone-700 dark:bg-[#14181b]"
                                 >
-                                    <Upload className="mb-3 size-6 text-[#b37545]" />
+                                    <Upload className="mb-3 size-6 text-primary" />
                                     <div className="text-sm font-medium">拖入图片，或点击上传</div>
                                     <div className="mt-1 text-xs text-[#89949a]">支持 JPG / PNG / WEBP，可一次选择多张</div>
                                     <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => void addFiles(event.target.files)} />
@@ -448,7 +448,7 @@ export default function WorkbenchPage() {
                                 ) : null}
                             </div>
                             <div>
-                                <div className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9a6b43]">03 / 生成要求</div>
+                                <div className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">03 / 生成要求</div>
                                 <div className="flex items-center justify-between gap-3">
                                     <h2 className="mt-1 text-lg font-semibold">
                                         生成要求 <span className="text-sm font-normal text-[#8b969b]">（可选）</span>
@@ -457,7 +457,7 @@ export default function WorkbenchPage() {
                                         从提示词库选择
                                     </Button>
                                 </div>
-                                {libraryPromptTitle ? <div className="mt-2 text-xs text-[#a26a3b]">已使用提示词库：{libraryPromptTitle}</div> : null}
+                                {libraryPromptTitle ? <div className="mt-2 text-xs text-primary">已使用提示词库：{libraryPromptTitle}</div> : null}
                                 {serverExecution && !demoMode ? (
                                     <div className="mt-3 flex items-center justify-between rounded-lg border border-[#e4e9eb] bg-[#f8fafb] px-3 py-2 text-xs text-[#67747d] dark:border-stone-700 dark:bg-[#14181b]">
                                         <span>执行方式</span>
@@ -491,7 +491,7 @@ export default function WorkbenchPage() {
                                             key={value}
                                             type="button"
                                             onClick={() => setRatio(value)}
-                                            className={`rounded-full border px-3 py-1 text-xs ${ratio === value ? "border-[#bd7841] bg-[#bd7841] text-white" : "border-[#d9e0e3] text-[#67747d]"}`}
+                                            className={`rounded-full border px-3 py-1 text-xs ${ratio === value ? "border-primary bg-primary text-primary-foreground" : "border-[#d9e0e3] text-[#67747d]"}`}
                                         >
                                             {value}
                                         </button>
@@ -505,7 +505,7 @@ export default function WorkbenchPage() {
                                         <br />
                                         <span className="font-medium text-[#53616a]">模型理解：</span>自动补全商品事实与提示词
                                     </div>
-                                    <Button type="primary" size="large" icon={<WandSparkles className="size-4" />} loading={running} onClick={() => void generate()} className="!h-11 !rounded-lg !bg-[#bd7841] hover:!bg-[#a96635]">
+                                    <Button type="primary" size="large" icon={<WandSparkles className="size-4" />} loading={running} onClick={() => void generate()} className="!h-11 !rounded-lg !bg-primary hover:!bg-primary-hover">
                                         {running ? "正在生成" : "开始生成"}
                                     </Button>
                                 </div>
@@ -525,9 +525,9 @@ export default function WorkbenchPage() {
                             <div className="mt-5 rounded-xl border border-[#d8e0e4] bg-white p-4 dark:border-stone-700 dark:bg-[#20272c]">
                                 <div className="mb-2 flex items-center justify-between text-xs">
                                     <span>{workflowProgress?.message || "正在整理商品细节并生成画面"}</span>
-                                    <span className="text-[#bd7841]">{workflowProgress ? `第 ${workflowProgress.attempt}/${workflowProgress.maxAttempts} 次` : "处理中"}</span>
+                                    <span className="text-primary">{workflowProgress ? `第 ${workflowProgress.attempt}/${workflowProgress.maxAttempts} 次` : "处理中"}</span>
                                 </div>
-                                <Progress percent={64} showInfo={false} strokeColor="#bd7841" railColor="#e9edef" status="active" />
+                                <Progress percent={64} showInfo={false} railColor="#e9edef" status="active" />
                             </div>
                         ) : null}
                         <div className="mt-4 grid gap-3">

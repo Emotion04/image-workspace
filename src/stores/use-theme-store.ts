@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type ThemeName = "light" | "dark";
+import { defaultAppTheme, isAppThemeName, type AppThemeName } from "@/lib/app-theme-registry";
+
+export type ThemeName = AppThemeName;
 
 type ThemeStore = {
     theme: ThemeName;
@@ -11,9 +13,15 @@ type ThemeStore = {
 export const useThemeStore = create<ThemeStore>()(
     persist(
         (set) => ({
-            theme: "dark",
+            theme: defaultAppTheme,
             setTheme: (theme) => set({ theme }),
         }),
-        { name: "infinite-canvas:theme_store" },
+        {
+            name: "infinite-canvas:theme_store",
+            merge: (persistedState, currentState) => {
+                const persistedTheme = (persistedState as Partial<ThemeStore> | undefined)?.theme;
+                return { ...currentState, theme: isAppThemeName(persistedTheme) ? persistedTheme : defaultAppTheme };
+            },
+        },
     ),
 );

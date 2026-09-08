@@ -35,7 +35,7 @@ export function AppTopNav() {
     return (
         <>
             {!hideHeader ? (
-                <header className="sticky top-0 z-20 h-14 shrink-0 border-b border-stone-200 bg-background/90 backdrop-blur-xl dark:border-stone-800">
+                <header className="sticky top-0 z-20 h-14 shrink-0 border-b border-stone-200 bg-background/90 backdrop-blur-xl [&_a]:!text-stone-900 [&_button]:!text-stone-700 dark:border-stone-800 dark:[&_a]:!text-stone-100 dark:[&_button]:!text-stone-200">
                     <div className="mx-auto flex h-full max-w-7xl items-stretch justify-between gap-5 px-6">
                         <div className="flex min-w-0 items-center">
                             <Link to="/" className="flex h-full shrink-0 items-center gap-2 text-sm font-semibold leading-none tracking-tight text-stone-950 transition hover:text-stone-600 dark:text-stone-100 dark:hover:text-stone-300">
@@ -84,7 +84,14 @@ export function AppTopNav() {
 
                         <div className="my-auto flex h-9 min-w-0 items-center justify-end gap-2 justify-self-end whitespace-nowrap">
                             <Tooltip title={t(panelOpen ? "topNav.closeAgent" : "topNav.openAgent")}>
-                                <Button type="text" shape="circle" className="!h-8 !w-8 !min-w-8" icon={<Bot className="size-4" />} onClick={togglePanel} aria-label={t(panelOpen ? "topNav.closeAgent" : "topNav.openAgent")} />
+                                <Button
+                                    type="text"
+                                    shape="circle"
+                                    className="!h-8 !w-8 !min-w-8 !text-stone-600 hover:!bg-black/5 hover:!text-stone-950 dark:!text-stone-300 dark:hover:!bg-white/10 dark:hover:!text-white"
+                                    icon={<Bot className="size-4" />}
+                                    onClick={togglePanel}
+                                    aria-label={t(panelOpen ? "topNav.closeAgent" : "topNav.openAgent")}
+                                />
                             </Tooltip>
                             <UserStatusActions />
                         </div>

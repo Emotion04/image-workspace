@@ -86,8 +86,12 @@
 - `src/domain/tasks/task-registry.ts` 是唯一用户任务分类；`src/domain/workflows/expert-workflow-executor.ts` 是共享工作流执行器；工作台和批量任务都必须调用它。
 - `src/domain/generation/model-adapter.ts` 是 provider Adapter Interface。页面不直接调用供应商 API。
 - `src/services/generation-history.ts` 是历史边界；`src/services/generation/result-persistence.ts` 只在显式保存时写入资产。
+- `src/services/generation/image-api-adapter.ts` 的 `runImageGeneration` 是自由生图页和插件入口；它把本地 Adapter 与服务器任务 Adapter 统一到共享工作流。画布主项目的旧编辑链路暂时保留兼容，迁移时必须继续通过同一工作流边界，不能复制一套页面级重试逻辑。
 - `src/services/api/prompts.ts` 是唯一提示词目录；提示词列表、选择弹窗和收藏 store 应复用共享 Module。
 - `src/components/ui/motion/` 是统一的交互反馈层。`motionTokens` 和根级 `MotionConfig` 定义时长、缓动与降动效行为；设置、任务、历史和生图流程应复用语义化反馈组件，不在页面内重复实现动画。
+- 可选主题由 `src/lib/app-theme-registry.ts` 统一注册，定义主题名称、浅深色模式、画布映射与品牌配色；`src/lib/app-theme.ts` 从该注册表生成 CSS/Tailwind 变量和 Ant Design 官方 Theme Token，不能直接修改 `node_modules` 中的组件库源码。顶栏始终保持中性黑白，主题只作用于内容区的强调色与选中态。页面不再硬编码琥珀色品牌样式；警告黄、成功绿等状态色保持独立。基础 reset 放入 CSS base 层，防止覆盖组件文字对比色。
+- 模型配置状态复用共享凭据判断和 `ChannelStatus`：未配置显示灰色，配置完整显示绿点；绿点不代表已通过供应商测试。服务器实际模型由服务器环境变量配置，浏览器中的本机渠道状态不代表服务器状态。
+- “本地存储”统计当前浏览器的 IndexedDB，不代表服务器磁盘。容量估算接口不可用时保留内容统计，未知占用和配额显示不可用；服务器任务和图片继续保存在服务器 SQLite 与媒体目录。
 - Provider transport 保持在 `src/services/api/`；桌面端已经通过具名 Model Gateway 操作承载 OpenAI-compatible 的 `image.generate`、`image.edit`、`responses.image`、`models.list`，DashScope/VIAPI 继续使用各自的 typed transport。后续补齐 `vision.analyze` 和流式文本迁移，不能做任意 URL/Header 的通用 IPC 隧道。
 
 ## 运行环境与部署
@@ -98,7 +102,9 @@
 - Electron：Windows/macOS 桌面应用，加载同一 renderer build，并运行 `electron/main.cjs`/`preload.cjs`。
 - Server：第一版已实现为 `apps/server`，使用 npm workspaces 中的 `packages/core` 共享任务、工作流、模型能力和 Adapter Interface。服务器自身负责 HTTP、SQLite、任务队列、本地媒体存储和 Provider Gateway；不要把 Electron imports、`window` globals 或服务器路径放进共享 core。后续只有在服务器需求继续扩大时，才拆出独立 providers/storage 包。
 - 三端“表现一致”指共享任务语义、提示词/结果契约、错误分类、重试规则和持久化意图；Electron 的本地文件与 IPC、服务器的 HTTP/队列/数据库、Vercel 的演示模式允许使用不同 Implementations。服务器必须消费共享 Interface，不能复制页面逻辑。
-- 当前根 `package.json` 同时包含 Web、Electron、VIAPI 和服务器构建依赖，Vercel 安装会偏重，但 electron-builder 的 `files` 白名单只把 `dist/**/*` 和 `electron/**/*` 放入安装包；服务器 Docker 镜像单独运行 Node 22。Vercel 配置、文档和 GitHub 文件不会进入安装包。
+- 服务器部署已由用户确认完成，使用共享工作区。公网访问采用服务器入口的共享账号 Basic Auth，保护网页、任务、配置和媒体，只有不含配置的 `/healthz` 公开。当前内部共享访问码为 `2026`，通过服务器 `.env.server` 配置；未配置或为空白则拒绝启动。HTTPS 与公网端口隔离由反向代理负责，暂不引入个人账号、角色和租户系统。
+- 服务器启动自行按项目路径读取 `.env.server`，系统注入变量优先，可用 `DENIM_ENV_FILE` 指定外部文件；不依赖面板工作目录或 Node 环境文件命令行参数。Node 22 是部署/CI 基线，最低 22.13；现有 `node:sqlite` 保留，移除不再必要的实验启动参数。
+- 当前根 `package.json` 同时包含 Web、Electron、VIAPI 和服务器构建依赖，Vercel 安装会偏重，但 electron-builder 的 `files` 白名单只把 `dist/**/*` 和 `electron/**/*` 放入安装包；服务器 Docker 镜像单独运行 Node 22，长期运行可使用仓库根目录的 `compose.yaml` 固定端口、环境变量和数据卷。Vercel 配置、文档和 GitHub 文件不会进入安装包。
 - 未来 workspace 拆分的触发条件：服务器开始真实开发，或 Vercel 安装时间/依赖维护成本明显影响开发。不要为假设需求做一次性大迁移。
 
 ## 构建与发布
@@ -114,10 +120,11 @@
 - Prettier 负责代码排版和语法呈现的一致性，不替代 TypeScript 类型检查、契约测试、运行时集成测试或跨平台打包检查。
 - 仓库保留既有格式基线，不在功能提交中执行全仓 `npm run format`。新增或修改的源码由 `npm run format:check:changed` 和 GitHub Actions 检查；未来如需一次性统一旧文件格式，单独提交基线变更。
 - 服务器功能已经按 runtime-neutral Gateway/Adapter Interface、服务器实现和 fixture-backed integration tests 落地；后续不能把服务器当成 Electron 的远程副本，只能继续复用 shared core contract。
+- 服务器队列使用 `executionId` 防止取消后立即重试时的旧执行结果覆盖新执行；任务错误以脱敏结构保存（供应商、状态、错误码、Request ID、可重试性），媒体删除会保护仍被其他任务引用的文件。提交或结果持久化失败时会清理本次临时媒体，避免孤儿文件。
 
 ## 当前下一步
 
-先在目标服务器按 [`docs/SERVER-DEPLOYMENT.md`](docs/SERVER-DEPLOYMENT.md) 完成 Node 直接运行验收，再在同一台机器上并行验证 Docker；同时让 GitHub Actions 持续完成三平台桌面基线构建。后续功能先写共享 core 和服务器契约，再接入 Electron/浏览器 UI，不进行一次性大爆炸迁移。
+目标服务器已部署，先按 [`docs/SERVER-DEPLOYMENT.md`](docs/SERVER-DEPLOYMENT.md) 完成共享访问保护升级及线上验收。Docker 可在独立测试数据目录/数据卷中验证，不让两个队列进程同时操作同一份 SQLite 数据；GitHub Actions 持续完成三平台桌面基线构建。后续功能先写共享 core 和服务器契约，再接入 Electron/浏览器 UI，不进行一次性大爆炸迁移。
 
 ## 统一术语
 

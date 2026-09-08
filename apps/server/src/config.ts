@@ -1,5 +1,8 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadEnvFile } from "node:process";
+
+import type { ServerAccess } from "./access-control.js";
 
 export type ServerProviderId = "dashscope" | "openai-compatible";
 
@@ -26,6 +29,7 @@ export type ViapiServerConfig = {
 };
 
 export type ServerConfig = {
+    access: ServerAccess;
     host: string;
     port: number;
     dataDirectory: string;
@@ -42,7 +46,19 @@ export type ServerConfig = {
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
+export function loadServerEnvironment(filePath = process.env.DENIM_ENV_FILE) {
+    const target = filePath ? resolve(filePath) : resolve(projectRoot, ".env.server");
+    try {
+        loadEnvFile(target);
+    } catch (error) {
+        if (!filePath && (error as NodeJS.ErrnoException).code === "ENOENT") return;
+        const code = (error as NodeJS.ErrnoException).code || "UNKNOWN";
+        throw new Error(`无法读取服务器配置文件 (${code})，请检查 .env.server 或 DENIM_ENV_FILE 路径和权限`);
+    }
+}
+
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+    const access = readAccessConfig(env);
     const dashscopeKey = String(env.DASHSCOPE_API_KEY || "").trim();
     const openAiKey = String(env.OPENAI_COMPATIBLE_API_KEY || "").trim();
     const dashscope = dashscopeKey
@@ -68,6 +84,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
         requestedProvider === "dashscope" && dashscope ? requestedProvider : requestedProvider === "openai-compatible" && openAiCompatible ? requestedProvider : dashscope ? "dashscope" : openAiCompatible ? "openai-compatible" : undefined;
     const dataDirectory = resolve(env.DENIM_DATA_DIR || resolve(projectRoot, "data"));
     return {
+        access,
         host: String(env.HOST || "0.0.0.0").trim() || "0.0.0.0",
         port: boundedInteger(env.PORT, 3001, 1, 65535),
         dataDirectory,
@@ -85,6 +102,18 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
             accessKeySecret: String(env.VIAPI_ACCESS_KEY_SECRET || "").trim(),
         },
     };
+}
+
+function readAccessConfig(env: NodeJS.ProcessEnv): ServerAccess {
+    const username = env.DENIM_ACCESS_USERNAME?.trim() || "studio";
+    const password = env.DENIM_ACCESS_PASSWORD || "";
+    if (password) {
+        if (!/^[A-Za-z0-9_.-]+$/.test(username)) throw new Error("DENIM_ACCESS_USERNAME 只能使用英文字母、数字、下划线、点和连字符");
+        if (!password.trim()) throw new Error("DENIM_ACCESS_PASSWORD 不能为空白，请设置共享访问密码");
+        return { mode: "basic", username, password };
+    }
+    if (env.DENIM_ALLOW_UNAUTHENTICATED === "true") return { mode: "unprotected" };
+    throw new Error("请设置 DENIM_ACCESS_PASSWORD 后启动服务器；仅在受保护的内网开发环境可显式设置 DENIM_ALLOW_UNAUTHENTICATED=true");
 }
 
 function normalizeUrl(value: string | undefined, fallback: string) {

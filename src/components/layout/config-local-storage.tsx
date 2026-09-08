@@ -40,7 +40,7 @@ export function ConfigLocalStorage({ active }: { active: boolean }) {
     }, [active, refresh, usage]);
 
     const indexedDbBytes = usage?.contentBytes ?? 0;
-    const percent = usage ? Math.min(100, (usage.usage / usage.quota) * 100) : 0;
+    const percent = usage?.usage != null && usage.quota != null && usage.quota > 0 ? Math.min(100, (usage.usage / usage.quota) * 100) : null;
 
     return (
         <div className="space-y-3">
@@ -59,21 +59,37 @@ export function ConfigLocalStorage({ active }: { active: boolean }) {
                 </div>
                 {error ? <Alert className="mt-4" type="error" showIcon message={t("config.localStorage.readFailed")} description={error} /> : null}
                 {!usage && loading ? (
-                    <div className="flex min-h-48 items-center justify-center"><Spin /></div>
+                    <div className="flex min-h-48 items-center justify-center">
+                        <Spin />
+                    </div>
                 ) : usage ? (
                     <>
                         <div className="mt-4 grid gap-3 sm:grid-cols-3">
                             <StorageMetric icon={<Database className="size-4" />} label={t("config.localStorage.indexedDbUsage")} value={formatStorageBytes(indexedDbBytes)} hint={t("config.localStorage.contentEstimate")} />
-                            <StorageMetric icon={<HardDrive className="size-4" />} label={t("config.localStorage.siteUsage")} value={formatStorageBytes(usage.usage)} hint={t("config.localStorage.siteUsageHint")} />
-                            <StorageMetric icon={<Layers3 className="size-4" />} label={t("config.localStorage.quota")} value={formatStorageBytes(usage.quota)} hint={t("config.localStorage.quotaHint")} />
+                            <StorageMetric
+                                icon={<HardDrive className="size-4" />}
+                                label={t("config.localStorage.siteUsage")}
+                                value={usage.usage === null ? t("config.localStorage.unavailable") : formatStorageBytes(usage.usage)}
+                                hint={t("config.localStorage.siteUsageHint")}
+                            />
+                            <StorageMetric
+                                icon={<Layers3 className="size-4" />}
+                                label={t("config.localStorage.quota")}
+                                value={usage.quota === null ? t("config.localStorage.unavailable") : formatStorageBytes(usage.quota)}
+                                hint={t("config.localStorage.quotaHint")}
+                            />
                         </div>
-                        <div className="mt-4">
-                            <div className="mb-1 flex justify-between text-xs text-stone-500">
-                                <span>{t("config.localStorage.quotaProgress")}</span>
-                                <span className="tabular-nums">{percent.toFixed(2)}%</span>
+                        {percent !== null ? (
+                            <div className="mt-4">
+                                <div className="mb-1 flex justify-between text-xs text-stone-500">
+                                    <span>{t("config.localStorage.quotaProgress")}</span>
+                                    <span className="tabular-nums">{percent.toFixed(2)}%</span>
+                                </div>
+                                <Progress percent={percent} showInfo={false} />
                             </div>
-                            <Progress percent={percent} showInfo={false} />
-                        </div>
+                        ) : (
+                            <Alert className="mt-4" type="info" showIcon title={t("config.localStorage.estimateUnavailable")} />
+                        )}
                     </>
                 ) : null}
             </section>
@@ -82,7 +98,9 @@ export function ConfigLocalStorage({ active }: { active: boolean }) {
                     <div className="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-3 dark:border-stone-800">
                         <div className="min-w-0">
                             <div className="truncate text-sm font-semibold">{t("config.localStorage.mainDatabase")}</div>
-                            <div className="mt-0.5 truncate font-mono text-[11px] text-stone-500">{database.name} · v{database.version}</div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-stone-500">
+                                {database.name} · v{database.version}
+                            </div>
                         </div>
                         <div className="shrink-0 text-sm font-medium tabular-nums">{formatStorageBytes(database.bytes)}</div>
                     </div>
@@ -107,7 +125,10 @@ export function ConfigLocalStorage({ active }: { active: boolean }) {
 function StorageMetric({ icon, label, value, hint }: { icon: ReactNode; label: string; value: string; hint: string }) {
     return (
         <div className="rounded-lg bg-stone-100/70 p-3 dark:bg-stone-900/70">
-            <div className="flex items-center gap-2 text-xs text-stone-500">{icon}{label}</div>
+            <div className="flex items-center gap-2 text-xs text-stone-500">
+                {icon}
+                {label}
+            </div>
             <div className="mt-2 text-xl font-semibold tabular-nums">{value}</div>
             <div className="mt-1 text-[11px] text-stone-500">{hint}</div>
         </div>

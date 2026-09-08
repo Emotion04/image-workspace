@@ -1,14 +1,27 @@
 export type IndexedDbStoreUsage = { name: string; records: number; bytes: number };
 export type IndexedDbDatabaseUsage = { name: string; version: number; bytes: number; stores: IndexedDbStoreUsage[] };
-export type LocalStorageUsage = { usage: number; quota: number; contentBytes: number; databases: IndexedDbDatabaseUsage[] };
+export type LocalStorageUsage = { usage: number | null; quota: number | null; contentBytes: number; databases: IndexedDbDatabaseUsage[] };
 
 export async function readLocalStorageUsage(): Promise<LocalStorageUsage> {
-    const [estimate, database] = await Promise.all([navigator.storage.estimate(), readDatabaseUsage("infinite-canvas")]);
-    return { usage: estimate.usage!, quota: estimate.quota!, contentBytes: database.bytes, databases: [database] };
+    const [estimate, database] = await Promise.all([readStorageEstimate(), readDatabaseUsage("infinite-canvas")]);
+    return { usage: estimate?.usage ?? null, quota: estimate?.quota ?? null, contentBytes: database.bytes, databases: [database] };
+}
+
+async function readStorageEstimate() {
+    try {
+        return await globalThis.navigator?.storage?.estimate?.();
+    } catch {
+        // Quota estimates are optional; IndexedDB content can still be inspected.
+        return undefined;
+    }
 }
 
 function readDatabaseUsage(name: string) {
     return new Promise<IndexedDbDatabaseUsage>((resolve, reject) => {
+        if (!globalThis.indexedDB) {
+            reject(new Error("当前环境不支持 IndexedDB，请检查浏览器的站点存储权限"));
+            return;
+        }
         const request = indexedDB.open(name);
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {

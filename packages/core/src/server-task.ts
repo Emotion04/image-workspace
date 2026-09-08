@@ -1,4 +1,4 @@
-import type { ModelImage } from "./model-adapter.js";
+import type { ModelErrorDetails, ModelImage } from "./model-adapter.js";
 import type { ReferenceImage } from "./reference-image.js";
 import type { WorkflowPromptMode } from "./workflow-executor.js";
 
@@ -38,16 +38,57 @@ export type ServerTaskResult = {
     durationMs: number;
 };
 
+/**
+ * Safe, structured task failure information. Provider payloads are deliberately
+ * not stored here because they may contain prompts, URLs, or credentials.
+ */
+export type ServerTaskError = ModelErrorDetails & {
+    message: string;
+};
+
+/** Convert an arbitrary provider/runtime exception into a safe task error. */
+export function normalizeServerTaskError(error: unknown): ServerTaskError {
+    if (error && typeof error === "object" && "message" in error && typeof (error as { message?: unknown }).message === "string") {
+        const value = error as Record<string, unknown>;
+        return {
+            message: sanitizeErrorMessage(String(value.message)).slice(0, 1200),
+            ...(typeof value.provider === "string" && value.provider.trim() ? { provider: value.provider.trim().slice(0, 120) } : {}),
+            ...(typeof value.status === "number" && Number.isFinite(value.status) ? { status: value.status } : {}),
+            ...(typeof value.code === "string" && value.code.trim() ? { code: value.code.trim().slice(0, 160) } : {}),
+            ...(typeof value.requestId === "string" && value.requestId.trim() ? { requestId: value.requestId.trim().slice(0, 200) } : {}),
+            ...(typeof value.endpoint === "string" && value.endpoint.trim() ? { endpoint: value.endpoint.split(/[?#]/, 1)[0].trim().slice(0, 500) } : {}),
+            ...(typeof value.retryable === "boolean" ? { retryable: value.retryable } : {}),
+        };
+    }
+    return { message: sanitizeErrorMessage(String(error || "任务执行失败")).slice(0, 1200) };
+}
+
+export function formatServerTaskError(error: ServerTaskError | string | undefined) {
+    if (!error) return "";
+    if (typeof error === "string") return error;
+    const context = [error.provider, error.status ? `HTTP ${error.status}` : "", error.code, error.requestId ? `Request ID: ${error.requestId}` : ""].filter(Boolean).join(" · ");
+    return context ? `${error.message}（${context}）` : error.message;
+}
+
+function sanitizeErrorMessage(message: string) {
+    return message
+        .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer <redacted>")
+        .replace(/([?&](?:key|api[_-]?key|token|access[_-]?token|secret)=)[^&#\s]+/gi, "$1<redacted>")
+        .replace(/\bsk-[A-Za-z0-9._-]+\b/g, "sk-<redacted>");
+}
+
 export type ServerTaskRecord = {
     id: string;
     workspaceId: string;
     taskId: string;
+    /** Internal execution generation used to reject stale worker updates. */
+    executionId?: string;
     providerId?: string;
     status: ServerTaskStatus;
     progress: ServerTaskProgress;
     submission: ServerTaskSubmission;
     result?: ServerTaskResult;
-    error?: string;
+    error?: ServerTaskError;
     createdAt: number;
     updatedAt: number;
     startedAt?: number;

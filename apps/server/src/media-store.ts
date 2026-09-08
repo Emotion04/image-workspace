@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -61,6 +61,15 @@ export class LocalMediaStore {
         const filePath = this.filePath(id);
         const details = await stat(filePath);
         return { filePath, mimeType: mimeTypeForId(id), bytes: details.size };
+    }
+
+    async remove(ids: string[]) {
+        await Promise.all(
+            [...new Set(ids)].map(async (id) => {
+                const filePath = this.filePath(id);
+                await rm(filePath, { force: true });
+            }),
+        );
     }
 
     private async writeBuffer(buffer: Buffer, mimeType: string): Promise<StoredMedia> {

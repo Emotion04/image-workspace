@@ -1,1 +1,1 @@
-export type { ModelAdapter, ModelAdapterInput, ModelAdapterResult, ModelImage, ModelOperation, ModelRequestMode } from "@denim-studio/core";
+export type { ModelAdapter, ModelAdapterInput, ModelAdapterResult, ModelErrorDetails, ModelImage, ModelOperation, ModelRequestMode } from "@denim-studio/core";

@@ -1,10 +1,12 @@
-import { App, Button, Form, Input, Modal, Progress, Select, Tabs } from "antd";
+import { Alert, App, Button, Form, Input, Modal, Progress, Select, Tabs } from "antd";
 import type { TFunction } from "i18next";
 import { Cloud, Download, Pencil, Plus, RefreshCw, Trash2, Upload, Wifi } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ModelPicker } from "@/components/model-picker";
+import { ChannelStatus } from "@/components/channel-status";
+import { isServerExecutionRuntime } from "@/constant/runtime-config";
 import { ChannelEditorDrawer } from "@/components/layout/channel-editor-drawer";
 import { ConfigPromptSources } from "@/components/layout/config-prompt-sources";
 import { ConfigLocalStorage } from "@/components/layout/config-local-storage";
@@ -15,6 +17,7 @@ import { testWebdavConnection, WEBDAV_MANIFEST_FILE_NAME } from "@/services/webd
 import { audioFormatOptions, audioVoiceOptions, normalizeAudioSpeedValue } from "@/lib/audio-generation";
 import {
     channelHasCredential,
+    channelConfigurationStatus,
     createModelChannel,
     modelOptionsFromChannels,
     normalizeModelOptionValue,
@@ -209,15 +212,34 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                                             <Input value={config.viapi.regionId} placeholder="cn-shanghai" onChange={(event) => updateConfig("viapi", { ...config.viapi, regionId: event.target.value })} />
                                         </Form.Item>
                                         <Form.Item label="AccessKey ID" className="mb-0 md:col-span-2">
-                                            <Input value={config.viapi.accessKeyId} placeholder={config.viapi.credentialConfigured ? "已安全保存；留空不变" : "LTAI..."} onChange={(event) => updateConfig("viapi", { ...config.viapi, accessKeyId: event.target.value })} />
+                                            <Input
+                                                value={config.viapi.accessKeyId}
+                                                placeholder={config.viapi.credentialConfigured ? "已安全保存；留空不变" : "LTAI..."}
+                                                onChange={(event) => updateConfig("viapi", { ...config.viapi, accessKeyId: event.target.value })}
+                                            />
                                         </Form.Item>
                                         <Form.Item label="AccessKey Secret" className="mb-0 md:col-span-2">
-                                            <Input.Password value={config.viapi.accessKeySecret} placeholder={config.viapi.credentialConfigured ? "已安全保存；留空不变" : "输入 Secret"} onChange={(event) => updateConfig("viapi", { ...config.viapi, accessKeySecret: event.target.value })} />
+                                            <Input.Password
+                                                value={config.viapi.accessKeySecret}
+                                                placeholder={config.viapi.credentialConfigured ? "已安全保存；留空不变" : "输入 Secret"}
+                                                onChange={(event) => updateConfig("viapi", { ...config.viapi, accessKeySecret: event.target.value })}
+                                            />
                                         </Form.Item>
                                     </div>
                                     <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-stone-500">
                                         <span>{viapiHasCredential(config) ? "凭据已配置" : "尚未配置凭据"}</span>
-                                        {config.viapi.credentialConfigured ? <Button size="small" danger onClick={() => { void removeNativeViapiCredential(); updateConfig("viapi", { ...config.viapi, accessKeyId: "", accessKeySecret: "", credentialConfigured: false }); }}>清除已保存凭据</Button> : null}
+                                        {config.viapi.credentialConfigured ? (
+                                            <Button
+                                                size="small"
+                                                danger
+                                                onClick={() => {
+                                                    void removeNativeViapiCredential();
+                                                    updateConfig("viapi", { ...config.viapi, accessKeyId: "", accessKeySecret: "", credentialConfigured: false });
+                                                }}
+                                            >
+                                                清除已保存凭据
+                                            </Button>
+                                        ) : null}
                                     </div>
                                 </section>
                             </Form>
@@ -228,6 +250,7 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                         label: t("config.tabs.channels"),
                         children: (
                             <div>
+                                {isServerExecutionRuntime() ? <Alert className="mb-4" type="info" showIcon title={t("config.channels.serverScope")} /> : null}
                                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                                     <div className="text-xs text-stone-500">{t("config.channels.description")}</div>
                                     <Button type="primary" icon={<Plus className="size-4" />} onClick={addChannel}>
@@ -238,7 +261,12 @@ export function AppConfigPanel({ showDoneButton = false, initialTab = "channels"
                                     {config.channels.map((channel) => (
                                         <div key={channel.id} className="flex items-center justify-between gap-3 rounded-lg border border-stone-200 px-4 py-3 dark:border-stone-800">
                                             <div className="min-w-0">
-                                                <div className="truncate text-sm font-semibold">{channel.name || t("config.channels.unnamed")}</div>
+                                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                                    <span className={`min-w-0 break-words text-sm font-semibold ${channelConfigurationStatus(channel) === "configured" ? "text-foreground" : "text-muted-foreground"}`}>
+                                                        {channel.name || t("config.channels.unnamed")}
+                                                    </span>
+                                                    <ChannelStatus channel={channel} />
+                                                </div>
                                                 <div className="mt-1 truncate text-xs text-stone-500">
                                                     {apiFormatLabel(channel.apiFormat)} · {t("config.channels.modelCount", { count: channel.models.length })} · {channel.baseUrl || t("config.channels.missingUrl")}
                                                 </div>

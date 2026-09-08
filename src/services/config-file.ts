@@ -25,7 +25,7 @@ export function exportAppConfig() {
         app: "infinite-canvas",
         version: 1,
         exportedAt: new Date().toISOString(),
-        config: { ...config, apiKey: "", viapi: { ...config.viapi, accessKeyId: "", accessKeySecret: "", credentialConfigured: false }, channels: config.channels.map((channel) => ({ ...channel, apiKey: "" })) },
+        config: { ...config, apiKey: "", viapi: { ...config.viapi, accessKeyId: "", accessKeySecret: "", credentialConfigured: false }, channels: config.channels.map((channel) => ({ ...channel, apiKey: "", credentialConfigured: false })) },
         webdav: { ...webdav, password: "" },
         promptSources: { sources, schedule },
     };

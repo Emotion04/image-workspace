@@ -10,6 +10,9 @@
     "author": "Denim Studio",
     "main": "electron/main.cjs",
     "type": "module",
+    "engines": {
+        "node": ">=22.13.0"
+    },
     "scripts": {
         "dev": "vite --host 0.0.0.0 --port 3000",
         "build": "vite build",
@@ -20,8 +23,8 @@
         "start": "vite preview --host 0.0.0.0 --port 3000",
         "build:core": "tsc -p packages/core/tsconfig.json",
         "build:server": "npm run build:core && tsc -p apps/server/tsconfig.json",
-        "server:start": "node --experimental-sqlite --env-file-if-exists=.env.server apps/server/dist/index.js",
-        "server:dev": "npm run build:server && node --experimental-sqlite --env-file-if-exists=.env.server --watch apps/server/dist/index.js",
+        "server:start": "node apps/server/dist/index.js",
+        "server:dev": "npm run build:server && node --watch apps/server/dist/index.js",
         "server:prepare": "npm run build && npm run build:server",
         "electron:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:3000 && electron electron/main.cjs\"",
         "electron:build": "npm run build -- --base ./ && electron-builder --publish never",
@@ -36,7 +39,7 @@
         "models:test-dashscope:ipc": "electron scripts/test-dashscope-ipc.cjs",
         "models:test-dashscope:ipc-contract": "node scripts/test-dashscope-ipc-contract.cjs",
         "test:contracts": "node --test scripts/test-credential-vault-contract.cjs scripts/test-dashscope-ipc-contract.cjs scripts/test-openai-compatible-contract.cjs scripts/test-viapi-contract.cjs",
-        "test:server": "npm run build:server && node --experimental-sqlite --test apps/server/test/server-contract.test.mjs",
+        "test:server": "npm run build:server && node --test apps/server/test/*.test.mjs",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "format:check:changed": "node scripts/check-format-changed.cjs"

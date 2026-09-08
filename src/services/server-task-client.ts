@@ -1,4 +1,4 @@
-import type { ModelAdapter, ModelAdapterInput, ModelAdapterResult, ServerTaskRecord, ServerTaskSubmission } from "@denim-studio/core";
+import { formatServerTaskError, type ModelAdapter, type ModelAdapterInput, type ModelAdapterResult, type ServerTaskRecord, type ServerTaskSubmission } from "@denim-studio/core";
 
 import { SERVER_API_BASE_URL } from "@/constant/runtime-config";
 import { imageToDataUrl } from "@/services/image-storage";
@@ -72,6 +72,10 @@ export async function retryServerTask(id: string) {
     return requestJson<{ task: ServerTaskRecord }>(`/tasks/${encodeURIComponent(id)}/retry`, { method: "POST" }).then((payload) => payload.task);
 }
 
+export async function deleteServerTask(id: string) {
+    return requestJson<{ task: ServerTaskRecord }>(`/tasks/${encodeURIComponent(id)}`, { method: "DELETE" }).then((payload) => payload.task);
+}
+
 export function serverMediaUrl(value: string) {
     if (!value || /^data:/i.test(value) || /^https?:\/\//i.test(value) || /^blob:/i.test(value)) return value;
     return new URL(value, serverOrigin()).toString();
@@ -106,7 +110,7 @@ async function waitForServerTask(id: string, input: ModelAdapterInput, pollInter
                     requestId: task.id,
                 };
             }
-            if (task.status === "failed") throw new ServerTaskClientError(task.error || "服务器任务失败");
+            if (task.status === "failed") throw new ServerTaskClientError(formatServerTaskError(task.error) || "服务器任务失败", { detail: task.error });
             if (task.status === "canceled") throw new DOMException("请求已取消", "AbortError");
             await wait(Math.max(300, Math.min(5000, pollIntervalMs)), input.signal);
         }
